@@ -39,6 +39,30 @@ for(const cwd of ['F:\\test','F:\\elsewhere','G:\\other','f:\\test\\test-sub\\do
  windowsCwd=cwd;assert.equal(windowsLocation().cwd,'F:/test/test-sub');
 }
 console.log('PASS pinned roots across parent/sibling cd, new terminals, Space round trips and machine changes');
+
+// A restored Space starts with its configured home before terminal cwd arrives.
+let startupCwd=null, startupFolder='C:\\Users\\pgh';
+const startupLocation=vm.runInNewContext(src.slice(src.indexOf('const browseLocations ='),src.indexOf('const key ='))+'\nlocation',{
+ props:()=>({}),spaces:()=>[{id:'startup',active:true,machine:null,folder:startupFolder}],
+ focused:()=>({tab:'t',pane:'p',cwd:startupCwd}),panes:()=>[{pane:'p',cwd:startupCwd}],
+ isWindows:()=>true,home:()=> 'C:\\Users\\pgh',tabContext:()=>null
+});
+assert.equal(startupLocation().cwd,'C:/Users/pgh');
+startupCwd='c:\\users\\PGH\\';assert.equal(startupLocation().cwd,'c:/users/PGH/');
+startupCwd='F:\\dev';assert.equal(startupLocation().cwd,'F:/dev');
+startupCwd='C:\\Users\\pgh';assert.equal(startupLocation().cwd,'F:/dev');
+startupCwd='F:\\';assert.equal(startupLocation().cwd,'F:/dev');
+// Home is not a project boundary, including projects stored inside home.
+let nestedCwd=null;
+const nestedLocation=vm.runInNewContext(src.slice(src.indexOf('const browseLocations ='),src.indexOf('const key ='))+'\nlocation',{
+ props:()=>({}),spaces:()=>[{id:'nested-start',active:true,machine:null,folder:'C:/Users/pgh'}],
+ focused:()=>({tab:'t',pane:'p',cwd:nestedCwd}),panes:()=>[{pane:'p',cwd:nestedCwd}],
+ isWindows:()=>true,home:()=> 'C:/Users/pgh',tabContext:()=>null
+});
+assert.equal(nestedLocation().cwd,'C:/Users/pgh');
+nestedCwd='C:/Users/pgh/dev/test';assert.equal(nestedLocation().cwd,nestedCwd);
+nestedCwd='C:/Users/pgh/dev';assert.equal(nestedLocation().cwd,'C:/Users/pgh/dev/test');
+console.log('PASS provisional startup/home roots, delayed cwd and projects inside home');
 // A pinned terminal from another Space must not redirect the selected file tree.
 active={id:'local',active:true,machine:null,folder:'/local',tabs:[{id:'local-tab',active:true}]};
 focus={space:'local',tab:'local-tab',pane:null,terminal:'remote/t9',cwd:'/remote/private'};
