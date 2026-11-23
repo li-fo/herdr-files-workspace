@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-const info={root:'F:/dev',projectRoot:'F:/dev',file:'F:/dev/test.png',on:null};
+const info={root:'F:/dev/',projectRoot:'F:/dev',file:'F:/dev/test.png',on:null};
 let prepares=0, cleanup=0, resolve, notifications=0;
 const source=fs.readFileSync('mods/files-workspace/main.js','utf8').replace(/^import .*;$/gm,'').replace('export default class Files','class Files');
 const Files=vm.runInNewContext(source+'\nFiles',{

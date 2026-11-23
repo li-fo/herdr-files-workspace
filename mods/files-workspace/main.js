@@ -247,7 +247,7 @@ export default class Files extends View {
     if (props()?.viewer) {
       const info = props().viewer;
       this.context = key(); this.root = info.root; this.projectRoot = info.projectRoot || info.root; this.on = info.on;
-      this.show(info.file.slice(this.root.length + 1), cx);
+      this.show(info.file.slice(this.root.replace(/\/$/, "").length + 1), cx);
       return; // Image tabs do not browse folders, watch them, or poll Git/transfers.
     }
     exec("sh", ["-c", 'mkdir -p "$1" && find "$1" -mindepth 1 -mmin +60 -delete', "clean", `${appHome()}/${PREVIEW_DIR}`]).catch(() => {});

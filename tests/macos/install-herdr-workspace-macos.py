@@ -59,6 +59,11 @@ def main():
         for child in node.get('children', []):
             connect(child)
 
+    version = subprocess.check_output([executable, "--version"], text=True).strip().split()[-1]
+    if tuple(map(int, version.split("."))) >= (0, 1, 17):
+        handlers = layout.setdefault("link_handlers", [])
+        if "files-workspace" not in handlers:
+            handlers.append("files-workspace")
     connect(layout)
     if not all(counts):
         raise SystemExit('The layout needs a Files block and pane header. No files changed.')

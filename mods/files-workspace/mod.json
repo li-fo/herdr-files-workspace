@@ -1,1 +1,9 @@
-{ "place": "none" }
+{
+  "place": "none",
+  "link_handlers": [
+    {
+      "kind": "file",
+      "pattern": "(?i)\\.(md|markdown|mdown|mkd|txt|log|csv|jsonc?|ya?ml|toml|xml|html?|css|[cm]?[jt]sx?|py|rs|go|c|cpp|h|hpp|java|sh|ps1|sql|png|jpe?g|gif|webp|bmp|svg|ico|tiff?|heic|heif|avif)(:[0-9]+(:[0-9]+)?)?$"
+    }
+  ]
+}

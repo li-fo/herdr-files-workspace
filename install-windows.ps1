@@ -68,6 +68,11 @@ function Connect-Workspace($node) {
     foreach ($child in $node.children) { Connect-Workspace $child }
 }
 Connect-Workspace $layout
+if ([version]$herdrVersion -ge [version]'0.1.17' -and $null -eq $layout.link_handlers) {
+    $layout | Add-Member -NotePropertyName link_handlers -NotePropertyValue @('files-workspace') -Force
+} elseif ([version]$herdrVersion -ge [version]'0.1.17' -and 'files-workspace' -notin $layout.link_handlers) {
+    $layout.link_handlers = @($layout.link_handlers) + 'files-workspace'
+}
 if (!$script:filesBlocks -or !$script:headerBlocks) { throw 'Layout lacks a Files block or pane header. No files changed; connect these in your custom layout first.' }
 # Preserve the original active-tab block, its frame, and the independent Files panel.
 # Custom layouts without the standard tab bar are left alone.
