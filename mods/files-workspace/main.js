@@ -173,8 +173,6 @@ const browseLocations = new Map();
 function location() {
   if (props()?.viewer) return { cwd: props().viewer.root, on: props().viewer.on };
   const space = spaces().find(s => s.active);
-  const localHome = path => !space?.machine && typeof home === "function"
-    && (isWindows() ? path?.replaceAll("\\", "/").replace(/\/$/, "").toLowerCase() === home().replaceAll("\\", "/").replace(/\/$/, "").toLowerCase() : path === home());
   // Composition terminals can belong to another Space. Keep the file browser
   // on the selected Space, using its tab instead of the pinned terminal's cwd.
   const actual = focused();
@@ -189,7 +187,7 @@ function location() {
     const previous = browseLocations.get(space?.id);
     if (previous && previous.on === fileTab.on) return previous;
     const current = { cwd: fileTab.root, on: fileTab.on };
-    if (space?.id && current.cwd && !localHome(current.cwd)) browseLocations.set(space.id, current);
+    if (space?.id && current.cwd && space.machine && space.folder) browseLocations.set(space.id, current);
     return current;
   }
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
@@ -199,14 +197,14 @@ function location() {
   const previous = browseLocations.get(space?.id);
   // New terminals, cd .. and unrelated paths all keep the same Space root.
   if (previous?.cwd && previous.on === on) return previous;
-  // On first use, preserve a broader Space folder when cwd is inside it.
-  const base = space?.folder?.replaceAll("\\", "/");
-  const normalize = path => !on && isWindows() ? path?.toLowerCase() : path;
-  if (base && !localHome(base) && current.cwd && (normalize(current.cwd) === normalize(base)
-    || normalize(current.cwd).startsWith(normalize(base).replace(/\/$/, "") + "/"))) current.cwd = base;
-  // Startup may report only space.folder, or a shell's home before its startup cd.
-  // Display it for now, but let the first real work directory establish the pin.
-  if (liveCwd && current.cwd && space?.id && !localHome(current.cwd)) browseLocations.set(space.id, current);
+  // Follow shell navigation until the first agent establishes the local project root.
+  if (!on || !space?.folder) {
+    if (pane?.program?.agent && liveCwd && space?.id) browseLocations.set(space.id, current);
+    return current;
+  }
+  const base = space.folder.replaceAll("\\", "/");
+  if (current.cwd === base || current.cwd?.startsWith(base.replace(/\/$/, "") + "/")) current.cwd = base;
+  if (liveCwd && space.id) browseLocations.set(space.id, current);
   return current;
 }
 const key = () => JSON.stringify(location());

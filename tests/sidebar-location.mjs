@@ -5,7 +5,7 @@ const src=fs.readFileSync('mods/files-workspace/main.js','utf8');
 let active={id:'dgx/space',active:true,machine:'dgx',folder:'/repo'};
 let focus={tab:'terminal',pane:'terminal',cwd:'/repo'};
 const location=vm.runInNewContext(src.slice(src.indexOf('const browseLocations ='),src.indexOf('const key ='))+'\nlocation',{
- props:()=>({}),spaces:()=>[active],focused:()=>focus,panes:()=>[{pane:'terminal',cwd:focus.cwd}],isWindows:()=>false,
+ props:()=>({}),spaces:()=>[active],focused:()=>focus,panes:()=>[{pane:'terminal',cwd:focus.cwd,program:focus.program}],isWindows:()=>false,
  tabContext:tab=>tab==='editor'?{root:'/repo/docs/tmp',on:'dgx'}:null
 });
 assert.equal(location().cwd,'/repo');
@@ -29,14 +29,20 @@ focus={tab:'terminal',pane:'terminal',cwd:'/new-machine'};
 assert.equal(location().cwd,'/new-machine');
 assert.equal(location().on,'other-host');
 
+let windowsAgent=false;
 let windowsCwd='F:\\test\\test-sub';
 const windowsLocation=vm.runInNewContext(src.slice(src.indexOf('const browseLocations ='),src.indexOf('const key ='))+'\nlocation',{
  props:()=>({}),spaces:()=>[{id:'win',active:true,machine:null,folder:'F:\\test\\test-sub'}],
- focused:()=>({tab:'t',pane:'p',cwd:windowsCwd}),panes:()=>[{pane:'p',cwd:windowsCwd}],isWindows:()=>true,tabContext:()=>null
+ focused:()=>({tab:'t',pane:'p',cwd:windowsCwd}),panes:()=>[{pane:'p',cwd:windowsCwd,program:{agent:windowsAgent}}],isWindows:()=>true,tabContext:()=>null
 });
 assert.equal(windowsLocation().cwd,'F:/test/test-sub');
+windowsCwd+='\\3D-reverse';
+assert.equal(windowsLocation().cwd,'F:/test/test-sub/3D-reverse');
+windowsAgent=true;
+assert.equal(windowsLocation().cwd,'F:/test/test-sub/3D-reverse');
+windowsAgent=false;
 for(const cwd of ['F:\\test','F:\\elsewhere','G:\\other','f:\\test\\test-sub\\docs']) {
- windowsCwd=cwd;assert.equal(windowsLocation().cwd,'F:/test/test-sub');
+ windowsCwd=cwd;assert.equal(windowsLocation().cwd,'F:/test/test-sub/3D-reverse');
 }
 console.log('PASS pinned roots across parent/sibling cd, new terminals, Space round trips and machine changes');
 
@@ -44,7 +50,7 @@ console.log('PASS pinned roots across parent/sibling cd, new terminals, Space ro
 let startupCwd=null, startupFolder='C:\\Users\\pgh';
 const startupLocation=vm.runInNewContext(src.slice(src.indexOf('const browseLocations ='),src.indexOf('const key ='))+'\nlocation',{
  props:()=>({}),spaces:()=>[{id:'startup',active:true,machine:null,folder:startupFolder}],
- focused:()=>({tab:'t',pane:'p',cwd:startupCwd}),panes:()=>[{pane:'p',cwd:startupCwd}],
+ focused:()=>({tab:'t',pane:'p',cwd:startupCwd}),panes:()=>[{pane:'p',cwd:startupCwd,program:{agent:startupCwd==='F:\\dev'}}],
  isWindows:()=>true,home:()=> 'C:\\Users\\pgh',tabContext:()=>null
 });
 assert.equal(startupLocation().cwd,'C:/Users/pgh');
@@ -56,13 +62,20 @@ startupCwd='F:\\';assert.equal(startupLocation().cwd,'F:/dev');
 let nestedCwd=null;
 const nestedLocation=vm.runInNewContext(src.slice(src.indexOf('const browseLocations ='),src.indexOf('const key ='))+'\nlocation',{
  props:()=>({}),spaces:()=>[{id:'nested-start',active:true,machine:null,folder:'C:/Users/pgh'}],
- focused:()=>({tab:'t',pane:'p',cwd:nestedCwd}),panes:()=>[{pane:'p',cwd:nestedCwd}],
+ focused:()=>({tab:'t',pane:'p',cwd:nestedCwd}),panes:()=>[{pane:'p',cwd:nestedCwd,program:{agent:nestedCwd==='C:/Users/pgh/dev/test'}}],
  isWindows:()=>true,home:()=> 'C:/Users/pgh',tabContext:()=>null
 });
 assert.equal(nestedLocation().cwd,'C:/Users/pgh');
 nestedCwd='C:/Users/pgh/dev/test';assert.equal(nestedLocation().cwd,nestedCwd);
 nestedCwd='C:/Users/pgh/dev';assert.equal(nestedLocation().cwd,'C:/Users/pgh/dev/test');
 console.log('PASS provisional startup/home roots, delayed cwd and projects inside home');
+active={id:'new-there',active:true,machine:'ssh',folder:''};
+for (const cwd of ['/accounts/u','/work','/work/ai-provider','/work','/work/knit']) {
+  focus={tab:'shell',pane:'terminal',cwd};
+  assert.equal(location().cwd,cwd);
+}
+focus.program={agent:true};assert.equal(location().cwd,'/work/knit');
+focus={tab:'shell',pane:'terminal',cwd:'/accounts/u'};assert.equal(location().cwd,'/work/knit');
 // A pinned terminal from another Space must not redirect the selected file tree.
 active={id:'local',active:true,machine:null,folder:'/local',tabs:[{id:'local-tab',active:true}]};
 focus={space:'local',tab:'local-tab',pane:null,terminal:'remote/t9',cwd:'/remote/private'};
