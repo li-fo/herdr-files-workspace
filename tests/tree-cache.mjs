@@ -8,7 +8,7 @@ let loc={cwd:'F:/a',on:null};
 const listings=[],git=[],tasks=[];
 const proto=vm.runInNewContext('class Panel {'+body+'}; Panel.prototype',{
  isWindows:()=>true,FileSelection,location:()=>loc,key:()=>JSON.stringify(loc),TEMP:/^\.herdr-/,PER_FOLDER:500,TOTAL:5000,
- directory:path=>new Promise((resolve,reject)=>listings.push({path,resolve,reject})),
+ rootDirectory:path=>new Promise((resolve,reject)=>listings.push({path,resolve,reject})), directory:path=>new Promise((resolve,reject)=>listings.push({path,resolve,reject})),
  exec:()=>new Promise(resolve=>git.push(resolve)),addGitMark(){}
 });
 const panel=Object.assign(Object.create(proto),{treeStates:new Map(),folders:new Set(),entries:new Map(),show(){},watch(){}});

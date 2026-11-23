@@ -13,14 +13,25 @@ export async function sshTarget(machine) {
 const directoryReads = new Map();
 let queuedDirectories = [];
 let directoryFlush = false;
+async function listWindowsFolders(paths) {
+  const r = await windows("list-many", [JSON.stringify(paths)]);
+  if (r.code !== 0) throw new Error(r.stderr || "Cannot list folders");
+  return JSON.parse(r.stdout);
+}
+
+// A cold root is the only request in its group. Start it directly in the view task.
+export async function rootDirectory(path, on) {
+  if (on || !isWindows()) return directory(path, on);
+  const [result] = await listWindowsFolders([path]);
+  if (!result || result.error) throw new Error(result?.error || "Missing directory result");
+  return result.entries;
+}
 async function flushDirectories() {
   const batch = queuedDirectories; queuedDirectories = []; directoryFlush = false;
   for (let start = 0; start < batch.length; start += 32) {
     const group = batch.slice(start,start+32);
     try {
-      const r = await windows("list-many", [JSON.stringify(group.map(item=>item.path))]);
-      if (r.code !== 0) throw new Error(r.stderr || "Cannot list folders");
-      const results = JSON.parse(r.stdout);
+      const results = await listWindowsFolders(group.map(item => item.path));
       for (let i=0;i<group.length;i++) {
         const result = results[i];
         if (!result || result.error) group[i].reject(new Error(result?.error || "Missing directory result"));

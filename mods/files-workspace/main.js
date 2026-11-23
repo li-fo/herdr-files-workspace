@@ -24,7 +24,7 @@ import { openFile, tabContext, closeDeletedFileTabs, closeDeletedFiles, TAB_KEY,
 import { recordTabVisit } from "./tab-history.js";
 import Document from "./document.js";
 import TransferQueue from "./transfer-queue.js";
-import { directory, sshTarget } from "./file-operations.js";
+import { directory, rootDirectory, sshTarget } from "./file-operations.js";
 
 // Right-click menu on a file or folder: download it to ~/Downloads (scp from a remote
 // machine, cp here), paste files copied in Finder into it (upload), copy its path, show it
@@ -292,7 +292,10 @@ export default class Files extends View {
     this.folderErrors ||= new Map();
     this.folderErrors.delete(path);
     let entries;
-    try { entries = (await directory(path ? `${root}/${path}` : root, on)).filter(e => !TEMP.test(e.name)); }
+    try {
+      const rows = path || this.entries.has("") ? await directory(path ? `${root}/${path}` : root, on) : await rootDirectory(root, on);
+      entries = rows.filter(e => !TEMP.test(e.name));
+    }
     catch (error) {
       if (this.treeGeneration === generation && key() === context) this.folderErrors.set(path,String(error.message || error));
       throw error;
