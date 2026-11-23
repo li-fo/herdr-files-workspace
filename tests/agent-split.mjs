@@ -120,9 +120,10 @@ let activeSpace={id:'A',active:true,tabs:[{id:'a',active:true,name:'a'}]};
 let focus={pane:null,terminal:picks[0].address},normalCalls=0,focusCalls=[];
 let tabLayout=opened,keepOnSpaceChange=true;
 const tabsSource=read('tabs.js').replace(/^import .*;\r?\n/gm,'').replace('export default class','class');
+const panelStore=new Map();
 const TabController=vm.runInNewContext(tabsSource+'\nTabs',{
  View:class{},div:element,svg:element,image:element,h_flex:element,
- base:{},localStorage:{getItem:()=>null,setItem:()=>{}},
+ base:{},localStorage:{getItem:key=>panelStore.get(key) ?? null,setItem:(key,value)=>panelStore.set(key,value)},
  spaces:()=>[activeSpace],panes:()=>[],focused:()=>focus,
  layout:()=>tabLayout,shared:key=>key===KEY?saved:key===KEY+'.keep-on-space-change'?keepOnSpaceChange:[],theme:()=>({}),window:()=>({}),settings:()=>({zoom:1}),
  KEY,MOD:split.MOD,state,isSplit,returnToTab,visibleTerminals,showNormal:()=>normalCalls++,
@@ -159,3 +160,14 @@ assert.equal(queued.request('close'),true);await queued.applyRequest();
 assert.deepEqual(plain(values.get(KEY)),retained,'failed CLI update keeps saved arrangement');
 assert.equal(values.get(KEY+'.busy'),false,'failure releases busy flag');
 console.log('PASS serialized async requests, host-depth-safe state and failed-layout preservation');
+
+panelStore.set('panels', JSON.stringify({legacy:'files'}));
+const firstBar=new TabController(), secondBar=new TabController();
+firstBar.init(); secondBar.init();
+const record=(bar,id,choice)=>bar.syncPanel({id},{hidden:!choice},{active:choice},['files','changes']);
+record(firstBar,'one','files'); record(secondBar,'two','changes'); record(firstBar,'one',null);
+assert.equal(panelStore.get('panel.two'),'changes');
+assert.equal(panelStore.get('panel.one'),'');
+record(secondBar,'legacy','files');
+assert.equal(panelStore.get('panel.legacy'),'files');
+console.log('PASS independent panel writes and legacy preferences');
