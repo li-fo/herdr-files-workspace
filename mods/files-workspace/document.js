@@ -56,7 +56,7 @@ export default class Document {
         const buffer = restored.buffer;
         const t = theme();
         const editor = EditorState.new({ value: buffer.text, language: language(this.info.file), readonly: false,
-          font_family: settings().font_family, font_size: 13,
+          font_family: settings().font_family, font_size: settings().font_size ?? 13,
           syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
         this.editor?.release(); this.editor = editor; this.buffer = buffer; this.version = restored.version;
         if (this.previewMode) this.preparePreview(cx);
@@ -162,6 +162,7 @@ export default class Document {
   render(cx) {
     if (isMoving(this.info)) return div().p(12).child("File operation in progress…");
     const t = theme();
+    const font = settings();
     const pathInHeader = JSON.stringify(layout()).includes("files-workspace-header");
     const button = (id, label, action) => div().id(id).px(9).py(4).rounded(5).cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => action(cx)).child(label);
     return v_flex().track_focus(this.keys).size_full().min_h(0).bg(t.background).text_color(t.foreground)
@@ -181,6 +182,6 @@ export default class Document {
       .when(Boolean(this.error) && Boolean(this.editor), el => el.child(div().px(12).py(8).text_size(12).text_color(t.ansi1).child(this.error)))
       .when(Boolean(this.note), el => el.child(div().px(12).py(6).text_size(12).text_color(t.muted).child(this.note)))
       .when(Boolean(this.search?.visible) && !this.previewMode, el => el.child(this.search.render(cx)))
-      .child(this.previewMode ? this.renderPreview() : this.editor ? Editor.new(this.editor).flex_1().min_h(0) : div().p(16).text_color(t.muted).child(this.error || "Loading file…"));
+      .child(this.previewMode ? this.renderPreview() : this.editor ? Editor.new(this.editor).font_family(font.font_family).text_size(font.font_size ?? 13).flex_1().min_h(0) : div().p(16).text_color(t.muted).child(this.error || "Loading file…"));
   }
 }
