@@ -1147,7 +1147,18 @@ export default class Files extends View {
       .when(enabled, el => el.cursor_pointer().hover(s => s.bg(t.hover)))
       .on_click((_e, cx) => { cx.stop_propagation(); if (enabled) this.toolbar(action, cx); }).child(label);
     return v_flex().id("files").track_focus(this.keys).size_full().min_h(0)
-      .on_hover((hovered, cx) => { if (!hovered && this.drag?.state) { this.drag.cancel(); this.resumeTree(cx); cx.notify(); } })
+      .when(typeof div().on_window_mouse_up === "function", el => el.on_window_mouse_up("left", (_e, cx) => {
+        const pending = this.drag?.state;
+        if (pending) cx.timer.after(0, cx => {
+          if (this.drag.state === pending) { this.drag.cancel(); this.resumeTree(cx); cx.notify(); }
+        });
+      }))
+      .on_hover((hovered, cx) => {
+        if (hovered || !this.drag?.state) return;
+        if (typeof div().on_window_mouse_up === "function") this.drag.state.target = null;
+        else { this.drag.cancel(); this.resumeTree(cx); }
+        cx.notify();
+      })
       .on_key_down((e, cx) => {
         if (!props()?.viewer && e.keystroke === (isWindows() ? "ctrl-v" : "cmd-v")) { cx.stop_propagation(); this.pasteKey(cx); }
         else if (e.keystroke === "escape" && this.drag?.state) { this.drag.cancel(); this.resumeTree(cx); cx.stop_propagation(); cx.notify(); }
