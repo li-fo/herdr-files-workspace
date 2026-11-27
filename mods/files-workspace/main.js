@@ -1099,7 +1099,18 @@ export default class Files extends View {
 
   toolbar(action, cx) {
     if (!this.root) return;
-    if (action === "reload") { this.refresh(cx); return; }
+    if (action === "reload") { this.nextGitAt = 0; this.refresh(cx); return; }
+    if (action === "upload") {
+      const folder = this.selected?.dir ? this.root + "/" + this.selected.path : this.root;
+      const on = this.on;
+      cx.spawn(async () => {
+        try {
+          const files = await host.pickFiles({ multiple: true, prompt: "Upload" });
+          if (files?.length) await this.upload(files, folder, on);
+        } catch (e) { notify({ title: T().uploadFailed(), body: String(e.message ?? e), level: "error" }); }
+      });
+      return;
+    }
     const items = this.selectedItems();
     if (items.length > 1) {
       if (action === "delete") this.takeSelection({action: "delete", items, rootPath: this.root, on: this.on || null, from: this.me}, cx);
@@ -1159,6 +1170,7 @@ export default class Files extends View {
             .child(this.source ? T().preview : T().source))))
          .when(!this.file, el => el
           .when((this.selection?.items.size || 0) > 1, el => el.child(div().text_size(11).text_color(t.muted).child(`${this.selection.items.size} selected`)))
+          .when(typeof host.pickFiles === "function", el => el.child(tool("upload", "Upload", Boolean(this.root) && (this.selection?.items.size || 0) < 2)))
           .child(tool("new", "New", Boolean(this.root) && (this.selection?.items.size || 0) < 2))
           .child(tool("delete", "Delete", Boolean(this.root && this.selected)))
           .child(tool("reload", "Reload", Boolean(this.root) && !this.loading))))
