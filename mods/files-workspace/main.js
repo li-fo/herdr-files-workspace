@@ -340,6 +340,7 @@ export default class Files extends View {
       const saved = this.treeStates.get(context);
       this.treeStates.delete(context);
       while (this.treeStates.size > 12) this.treeStates.delete(this.treeStates.keys().next().value);
+      this.nextGitAt = 0; this.gitDeferred = false;
       this.treeGeneration = (this.treeGeneration || 0) + 1;
       this.stopWatch();
       this.context = context; this.projectRoot = saved?.projectRoot || null; this.root = cwd; this.on = on;
@@ -376,6 +377,15 @@ export default class Files extends View {
           if (failure) directoryError = String(failure.reason);
           cx.notify();
         }
+        this.watch(cwd, cx);
+        this.error = directoryError;
+        if (typeof window === "function" && window()?.active === false) {
+          this.gitDeferred = true;
+          return;
+        }
+        this.gitDeferred = false;
+        if (Date.now() < (this.nextGitAt || 0)) return;
+        const started = Date.now();
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
         if (!current()) return;
         const marks = {};
@@ -389,7 +399,9 @@ export default class Files extends View {
         }
         if (!current()) return;
         this.projectRoot = top?.code === 0 ? top.stdout.trim() : cwd;
-        this.marks = marks; this.error = directoryError; this.watch(cwd, cx);
+        this.marks = marks;
+        const elapsed = Date.now() - started;
+        this.nextGitAt = Date.now() + (elapsed < 500 ? 0 : Math.min(60000, elapsed * 5));
       } catch (e) { if (current()) this.error = String(e); }
       finally { if (this.treeGeneration === generation) { this.loading = false; if (!this.drag?.state?.active) cx.notify(); this.resumeTree(cx); } }
     });
@@ -1117,7 +1129,7 @@ export default class Files extends View {
     if (props()?.moveConflict) return this.moveConflict(theme());
     if (props()?.dropChoice) return this.dropChoice(theme());
     this.take(cx);
-    if (key() !== this.context) this.refresh(cx);
+    if (key() !== this.context || (this.gitDeferred && !this.loading && window()?.active)) this.refresh(cx);
     const t = theme(), dark = Boolean(settings().dark);
     const tool = (action, label, enabled) => div().id(`files-tool-${action}`).flex_none().px(5).py(3).rounded(4)
       .text_size(11).text_color(enabled ? t.foreground : t.dim)
