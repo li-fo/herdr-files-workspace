@@ -77,14 +77,15 @@ export async function closeSplit() {
 export function goToSpace(target) {
   const item = leaves(currentState().tree).find(n => n.id === target);
   const agent = item && agents().find(a => a.address === item.agent.address);
-  const pane = agent && panes().find(p => p.terminal === agent.address);
-  if (!agent || !pane || !spaces().some(s => s.id === agent.space))
-    return problem(new Error("The agent has no available source pane. Use the Agents sidebar to inspect its status."));
+  const pane = item && panes().find(p => p.terminal === item.agent.address);
+  const space = pane && spaces().find(s => s.tabs?.some(t => t.id === pane.tab) || s.id === agent?.space);
+  if (!space)
+    return problem(new Error("The original terminal pane is no longer available."));
   const normal = ordinary(layout());
   if (!normal) return problem(new Error("The original workspace view is unavailable."));
   saveState(currentState());
   run("layout.select", { stack: STACK, child: normal });
-  run("space.select", { id: agent.space });
+  run("space.select", { id: space.id });
   run("tab.select", { id: pane.tab });
   run("pane.focus", { pane: pane.pane });
   return true;

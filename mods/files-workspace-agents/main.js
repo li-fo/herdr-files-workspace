@@ -1,7 +1,7 @@
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import * as host from "herdr";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, spaces, props, theme, shared, setShared, run, closeOverlay, nextCommand, terminals, openOverlay } from "herdr";
+import { agents, spaces, props, theme, shared, setShared, run, closeOverlay, nextCommand, terminals, panes, openOverlay } from "herdr";
 import Tabs from "./tabs.js";
 import { KEY, MOD, state, leaves } from "./split.js";
 import { choose, showSplit, showNormal, closeSplit, request, applyRequest, resetRequests } from "./actions.js";
@@ -56,53 +56,76 @@ export default class AgentWorkspace extends Tabs {
     const t = theme(), list = agents(), ss = spaces(), current = state(shared(KEY)), items = leaves(current.tree);
     // Original two-agent header props did not include a view ID.
     const target = p.view || p.target || items.find(n => n.agent.address === p.address)?.id;
+    const zoomed = current.zoom === target;
+    const controls = [
+      ["go-to-space","Go to Space","files-workspace-agents/go-to-space",() => request("origin",{target})],
+      ["add-right","Add to the right…","pane/split-right",() => choose("add-right",target)],
+      ["add-below","Add below…","pane/split-down",() => choose("add-below",target)],
+      ["replace-agent","Change view…","files-workspace-agents/change-view",() => choose("replace",target)],
+      ["swap-agent","Swap positions…","files-workspace-agents/swap-positions",() => choose("swap",target),items.length > 1],
+      ["zoom-agent",zoomed ? "Restore layout" : "Zoom this view",zoomed ? "pane/unzoom" : "pane/zoom",() => request("zoom",{target})],
+      ["remove-agent","Remove this view","pane/close",() => request("remove",{target})],
+      ["back-to-tabs","Back to workspace","workspace-chrome/chevron-left",showNormal]
+    ];
     if (role === "header") {
-      const agent = list.find(a => a.address === p.address), zoomed = current.zoom === target;
+      const agent = list.find(a => a.address === p.address);
       const live = terminals().some(a => a.address === p.address);
-      return h_flex().size_full().min_w(0).px(7).gap(4).items_center().border_b(1).border_color(t.border).text_size(12)
+      return h_flex().size_full().min_w(0).px(4).gap(2).items_center()
+        .on_size_change((size,cx) => {
+          const compact = size.width / (host.settings().zoom || 1) < 320;
+          if (compact !== this.compact) { this.compact = compact; cx.notify(); }
+        }).border_b(1).border_color(t.border).text_size(12)
         .child(div().id("agent-origin").flex_1().min_w(0).truncate().cursor_pointer().text_color(t.foreground)
           .hover(s => s.text_color(t.accent)).on_click(() => request("origin", { target }))
           .child(`${agent?.space_name || p.name} · ${p.machine || "This computer"}`))
         .child(div().flex_none().text_size(10).text_color(t[agent?.status] || t.muted).child(agent?.status || (live ? "Terminal" : "Unavailable")))
-        .child(this.button("zoom-agent", zoomed ? "Restore" : "Zoom", () => request("zoom", { target })))
-        .child(this.button("agent-menu", "…", () => openOverlay({ mod: MOD, kind: "popup", width: 245, height: 310, props: { role: "menu", target } })));
+        .children(controls.filter(([id]) => !this.compact || ["replace-agent","zoom-agent"].includes(id)).map(([id,label,icon,action,enabled]) => {
+          const button = this.button(id, svg("mods/" + icon + ".svg").size(13), action, enabled);
+          return button.tooltip(label).accessibility_label(label);
+        }))
+        .when(Boolean(this.compact), el => el.child(this.button("agent-menu", "…", () => openOverlay({mod:MOD,kind:"popup",width:245,height:310,props:{role:"menu",target}}))));
     }
     if (role === "menu") {
-      const act = action => { closeOverlay(p.overlay); action(); };
       return v_flex().size_full().p(7).gap(2).bg(t.popover).text_size(13)
-        .child(this.button("go-to-space", "Go to Space", () => act(() => request("origin", { target }))))
-        .child(this.button("add-right", "Add to the right…", () => act(() => choose("add-right", target))))
-        .child(this.button("add-below", "Add below…", () => act(() => choose("add-below", target))))
-        .child(this.button("replace-agent", "Change agent…", () => act(() => choose("replace", target))))
-        .child(this.button("swap-agent", "Swap positions…", () => act(() => choose("swap", target)), items.length > 1))
-        .child(this.button("menu-zoom", current.zoom === target ? "Restore layout" : "Zoom this view", () => act(() => request("zoom", { target }))))
-        .child(this.button("remove-agent", "Remove this view", () => act(() => request("remove", { target }))))
-        .child(this.button("back-to-tabs", "Back to workspace", () => act(() => showNormal())));
+        .children(controls.map(([id,label,,action,enabled]) => this.button(id,label,() => { closeOverlay(p.overlay); action(); },enabled)));
     }
     const mode = p.mode || "create", multiple = mode === "create";
     const existing = new Set(items.filter(n => n.id !== (mode === "replace" ? target : null)).map(n => n.agent.address));
+    const panelList = panes();
+    const shellMode = mode !== "swap" && this.shellMode;
+    const sources = shellMode ? panelList.flatMap(pane => {
+      if (!pane.terminal || list.some(a => a.address === pane.terminal)) return [];
+      const space = ss.find(s => s.tabs?.some(t => t.id === pane.tab));
+      if (!space) return [];
+      const tab = space.tabs.find(t => t.id === pane.tab);
+      return [{address:pane.terminal, space:space.id, space_name:space.name, title:pane.name || tab.name || pane.title, status:"Terminal"}];
+    }) : list;
     const choices = mode === "swap"
       ? items.filter(n => n.id !== target).map(n => ({ key: n.id, name: n.agent.name, detail: n.agent.address, status: "" }))
-      : list.filter(a => multiple || !existing.has(a.address)).map(a => ({ key: a.address,
-        name: `${a.space_name} · ${a.title || a.program?.name || a.address}`,
-        detail: `${ss.find(s => s.id === a.space)?.machine || "This computer"} · ${a.address}`, status: a.status }));
-    const valid = this.picks.length > 0 && (multiple || this.picks.length === 1) && this.picks.every(key => choices.some(a => a.key === key));
-    const title = {create:"Select agents", swap:"Swap positions", replace:"Change agent", "add-right":"Add to the right", "add-below":"Add below"}[mode];
+      : sources.map(a => {
+        const cwd = panelList.find(p => p.terminal === a.address)?.cwd;
+        return { key:a.address, name:`${a.space_name} · ${a.title || a.program?.name || a.address}`,
+          detail:[ss.find(s => s.id === a.space)?.machine || "This computer", cwd, a.address].filter(Boolean).join(" · "),
+          status:a.status, disabled:!multiple && existing.has(a.address) };
+      });
+    const valid = this.picks.length > 0 && (multiple || this.picks.length === 1) && this.picks.every(key => choices.some(a => a.key === key && !a.disabled));
+    const title = {create:"Select views", swap:"Swap positions", replace:"Change view", "add-right":"Add to the right", "add-below":"Add below"}[mode];
     return v_flex().size_full().p(16).gap(10).bg(t.background).text_color(t.foreground)
       .child(div().text_size(18).child(title || "Agents View"))
-      .child(div().text_size(12).text_color(t.muted).child(multiple
-        ? "Choose one or more agents. Start with a few; add mixed splits from each view menu."
-        : "Choose a view or agent. Existing sessions keep running."))
+      .when(mode !== "swap", el => el.child(h_flex().gap(8)
+        .children(["Agents","Terminals"].map((label,i) => this.button("source-" + i,
+          (Boolean(shellMode) === Boolean(i) ? "● " : "") + label, cx => { this.shellMode = Boolean(i); this.picks = []; cx.notify(); })))))
       .when(multiple, el => el.child(h_flex().gap(8)
         .child(this.button("initial-row", `${this.axis === "row" ? "● " : ""}Side by side`, cx => { this.axis = "row"; cx.notify(); }))
         .child(this.button("initial-column", `${this.axis === "column" ? "● " : ""}Top to bottom`, cx => { this.axis = "column"; cx.notify(); }))))
       .child(v_flex().id("agent-choices").flex_1().min_h(0).overflow_y_scrollbar().gap(4)
-        .when(!choices.length, el => el.child(div().p(12).child("No other agents available.")))
+        .when(!choices.length, el => el.child(div().p(12).child("No sessions available.")))
         .children(choices.map(a => {
           const selected = this.picks.includes(a.key);
           return h_flex().id(`choose-${a.key}`).p(10).gap(8).rounded(6).cursor_pointer()
             .bg(selected ? t.selected : t.background).hover(s => s.bg(t.hover))
             .on_click((_e, cx) => {
+              if (a.disabled) return;
               this.picks = selected ? this.picks.filter(x => x !== a.key) : multiple ? [...this.picks, a.key] : [a.key];
               cx.notify();
             })
@@ -115,9 +138,9 @@ export default class AgentWorkspace extends Tabs {
       .child(div().text_size(12).text_color(t.muted).child(`${this.picks.length} selected. Removing a view does not stop its agent.`))
       .child(h_flex().justify_end()
         .child(this.button("cancel-agents", "Cancel", () => closeOverlay(p.overlay)))
-        .child(this.button("apply-agents", multiple ? "Open Agents View" : "Apply", () => {
+        .child(this.button("apply-agents", multiple ? "Open Agents View" : mode === "replace" ? "Replace view" : "Apply", () => {
           if (mode === "swap") { if (request("swap", { target, payload: this.picks[0] })) closeOverlay(p.overlay); return; }
-          const live = agents(), machines = spaces();
+          const live = shellMode ? sources : agents(), machines = spaces();
           const selected = this.picks.map(address => live.find(a => a.address === address));
           if (selected.some(a => !a)) return;
           const picks = selected.map(a => ({ address: a.address, name: a.space_name,

@@ -93,7 +93,7 @@ let properties={role:'picker',mode:'create',overlay:'picker'},selected,closed=fa
 const agentList=picks.map((p,i)=>({...p,space:'space'+i,space_name:p.name,status:'idle'}));
 const source=read('main.js').replace(/^import .*;\r?\n/gm,'').replace('export default class','class');
 const cx={stop_propagation(){},notify(){}};
-const uiHost={Tabs:class{},div:element,h_flex:element,v_flex:element,
+const uiHost={Tabs:class{},panes:()=>[],svg:element,showNormal:()=>{},div:element,h_flex:element,v_flex:element,
  props:()=>properties,agents:()=>agentList,spaces:()=>[],shared:()=>store,
  state,leaves,KEY,MOD:split.MOD,theme:()=>({}),terminals:()=>[],
  request:(action,args)=>{selected={action,...args};return true;},closeOverlay:()=>{closed=true;},
@@ -171,3 +171,13 @@ assert.equal(panelStore.get('panel.one'),'');
 record(secondBar,'legacy','files');
 assert.equal(panelStore.get('panel.legacy'),'files');
 console.log('PASS independent panel writes and legacy preferences');
+const remoteSpace={id:"server-b/space",name:"project",machine:"server-b",tabs:[{id:"server-b/tab"}]};
+const sourcePane={pane:"server-b/pane",terminal:"server-b/t1",tab:"server-b/tab",cwd:"/work/project"};
+properties={role:"picker",mode:"replace",target:"0"};
+uiHost.panes=()=>[sourcePane];
+uiHost.spaces=()=>[remoteSpace];
+node(picker.render(cx),"source-1").events.click({},cx);
+node(picker.render(cx),"choose-server-b/t1").events.click({},cx);
+node(picker.render(cx),"apply-agents").events.click({},cx);
+assert.deepEqual(plain(selected),{action:"replace",target:"0",payload:{address:"server-b/t1",name:"project",machine:"server-b"}});
+console.log("PASS existing remote shell replaces only the selected view");
