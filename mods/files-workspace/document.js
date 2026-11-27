@@ -159,9 +159,26 @@ export default class Document {
     const key = "files-workspace.editor:" + this.info.key;
     if (shared(key)?.token === this.headerToken) setShared(key, null);
   }
+  followLink() {
+    const jumpKey = TAB_KEY + ".jump." + this.info.key;
+    const jump = shared(jumpKey);
+    if (jump && this.editor && !this.loading) {
+      setShared(jumpKey, null);
+      this.previewMode = false;
+      const lines = this.editor.value().split("\n");
+      const row = Math.min(jump.line, lines.length) - 1;
+      let index = 0;
+      for (let i = 0; i < row; i++) index += lines[i].length + 1;
+      index += Array.from(lines[row]).slice(0, Math.max(0, (jump.column || 1) - 1)).join("").length;
+      this.editor.set_selected_range?.({start:index, end:index});
+      this.editor.focus?.();
+      this.publishHeader();
+    }
+  }
   render(cx) {
     if (isMoving(this.info)) return div().p(12).child("File operation in progress…");
     const t = theme();
+    this.followLink();
     const font = settings();
     const pathInHeader = JSON.stringify(layout()).includes("files-workspace-header");
     const button = (id, label, action) => div().id(id).px(9).py(4).rounded(5).cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => action(cx)).child(label);

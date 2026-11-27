@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 const values=new Map();let writes=0;
 const source=fs.readFileSync('mods/files-workspace/document.js','utf8').replace(/^import .*;$/gm,'').replace('export function','function').replace('export default class','class');
-const Document=vm.runInNewContext(source+'\nDocument',{isMoving:()=>false,shared:k=>values.get(k),setShared:(k,v)=>{values.set(k,v);writes++;}});
+const Document=vm.runInNewContext(source+'\nDocument',{TAB_KEY:"tabs",isMoving:()=>false,shared:k=>values.get(k),setShared:(k,v)=>{values.set(k,v);writes++;}});
 const doc=new Document();Object.assign(doc,{info:{key:'file-a'},headerToken:'instance-a',buffer:{dirty:true}});
 doc.publishHeader();const count=writes;doc.publishHeader();assert.equal(writes,count);
 assert.equal(values.get('files-workspace.editor:file-a').dirty,true);
@@ -37,3 +37,12 @@ editDoc.applyTextChange('replacement',editCx); assert.equal(editDoc.buffer.text,
 content='typed'; editDoc.applyTextChange(content,editCx,false); assert.equal(editorWrites,1); assert.equal(editDoc.buffer.text,'typed');
 editDoc.closed=true; editDoc.applyTextChange('late',editCx); assert.equal(content,'typed'); assert.equal(notifications,2);
 console.log('PASS unified typed/replaced text updates and closed-document guard');
+
+let selected;
+doc.editor={value:()=> 'first\n\u{1F600}abc',set_selected_range:r=>selected=r};
+doc.previewMode=true;
+values.set('tabs.jump.file-a',{line:2,column:2});
+doc.followLink();
+assert.equal(selected.start,8);assert.equal(selected.end,8);
+assert.equal(doc.previewMode,false);assert.equal(values.get('tabs.jump.file-a'),null);
+console.log('PASS source link navigation with Unicode column and Preview open');

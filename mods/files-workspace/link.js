@@ -6,7 +6,7 @@ export async function handleLink({ link, source }) {
   let file = link.path;
   if (source.machine) {
     // Remote terminals supply raw POSIX paths. Leave URI authorities to other handlers.
-    const raw = link.raw.replace(/:\d+(?::\d+)?$/, "");
+    const raw = link.raw.replace(/(?:#L\d+(?:-L?\d+)?|:\d+(?:[:-]\d+)?)$/, "");
     if (!raw || /^(?:[a-z][a-z0-9+.-]*:|~|\\)/i.test(raw)) return "pass";
     if (!raw.startsWith("/") && !source.cwd?.startsWith("/")) return "pass";
     file = raw.startsWith("/") ? raw : source.cwd.replace(/\/$/, "") + "/" + raw;
@@ -17,6 +17,6 @@ export async function handleLink({ link, source }) {
     file = file.replaceAll("\\", "/");
   }
   const root = file.slice(0, file.lastIndexOf("/") + 1);
-  await openFile({ space: source.space, on: source.machine, root, projectRoot: source.cwd || root, file });
+  await openFile({ space: source.space, on: source.machine, root, projectRoot: source.cwd || root, file, line: link.line, column: link.column });
   return "handled";
 }

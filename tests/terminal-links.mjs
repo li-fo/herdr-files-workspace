@@ -15,6 +15,11 @@ assert.equal(await click("docs/a b.md:9:2"), "handled");
 assert.equal(opened.file, "/work/docs/a b.md");
 assert.equal(opened.space, "original");
 assert.equal(checked[2].on, "remote");
+for (const raw of ["docs/a.md#L5-L12", "docs/a.md:5-12"]) {
+  assert.equal(await handle({source, link:{kind:"file",raw,path:null,line:5,column:2}}), "handled");
+  assert.equal(opened.file, "/work/docs/a.md");
+  assert.equal(opened.line, 5); assert.equal(opened.column, 2);
+}
 exists = false;
 assert.equal(await click("docs/missing.md"), "pass");
 assert.equal(await click("file://elsewhere/docs/a.md"), "pass");
