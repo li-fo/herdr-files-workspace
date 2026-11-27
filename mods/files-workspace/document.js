@@ -14,7 +14,7 @@ export function language(file) {
   const name = file.split(/[\\/]/).pop().toLowerCase();
   const named = { dockerfile: "sh", makefile: "make", ".gitignore": "txt", ".env": "sh" };
   const ext = name.includes(".") ? name.split(".").pop() : "txt";
-  return named[name] || ({ ts: "js", tsx: "js", jsx: "js", mjs: "js", cjs: "js", jsonc: "json", yml: "yaml", toml: "yaml", vue: "html", svelte: "html" }[ext] || ext);
+  return /^(markdown|mdown|mkd)$/.test(ext) ? "md" : named[name] || ({ ts: "js", tsx: "js", jsx: "js", mjs: "js", cjs: "js", jsonc: "json", yml: "yaml", toml: "yaml", vue: "html", svelte: "html" }[ext] || ext);
 }
 export default class Document {
   init(info, cx) {
@@ -57,7 +57,7 @@ export default class Document {
         const t = theme();
         const editor = EditorState.new({ value: buffer.text, language: language(this.info.file), readonly: false,
           font_family: settings().font_family, font_size: settings().font_size ?? 13,
-          syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
+          syntax: { heading: t.ansi4, strong: t.ansi5, code: t.ansi2, quote: t.dim, list: t.ansi3, link: t.ansi6, keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
         this.editor?.release(); this.editor = editor; this.buffer = buffer; this.version = restored.version;
         if (this.previewMode) this.preparePreview(cx);
         this.note = restored.note; this.error = loadError || null;
