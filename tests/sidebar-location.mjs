@@ -98,3 +98,17 @@ console.log('PASS existing nested file tab preserves project root, including Spa
 
 focus={tab:'terminal',pane:'terminal',cwd:'/repo/docs/tmp'};
 assert.equal(location().cwd,'/repo');
+
+const remote={id:'work',active:true,machine:'frontend',folder:'/home/user/dev/ai-provider',
+ tabs:[{id:'shell',active:true},{id:'project'}]};
+const background={pane:'agent',tab:'project',cwd:'/home/user/dev/agents-feedback-hub',program:{agent:true}};
+const shell={pane:'shell',tab:'shell',cwd:'/home/user'};
+const available=[{...background,tab:'other-space',cwd:'/wrong'},shell];
+const resolveRoot=vm.runInNewContext(src.slice(src.indexOf('const browseLocations ='),src.indexOf('const key ='))+'\nlocation',{
+ props:()=>({}),spaces:()=>[remote],focused:()=>shell,panes:()=>available,isWindows:()=>false,tabContext:()=>null});
+assert.equal(resolveRoot().cwd,remote.folder);
+available.push(background);
+assert.equal(resolveRoot().cwd,background.cwd);
+available.pop();shell.cwd='/tmp';
+assert.equal(resolveRoot().cwd,background.cwd);
+console.log('PASS background agent defines its own Space root across shell navigation');

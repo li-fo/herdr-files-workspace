@@ -177,35 +177,28 @@ function location() {
   // on the selected Space, using its tab instead of the pinned terminal's cwd.
   const actual = focused();
   const selectedTab = space?.tabs?.find(t => t.active)?.id;
-  const selectedPane = actual?.pane === null && selectedTab ? panes().find(p => p.tab === selectedTab && p.cwd) : null;
-  const f = actual?.pane === null
-    ? { space: space?.id, tab: selectedTab, pane: selectedPane?.pane, cwd: selectedPane?.cwd }
-    : actual;
-  const pane = f?.pane ? panes().find(p => p.pane === f.pane) : null;
-  const fileTab = tabContext(f?.tab, space?.id);
-  if (fileTab) {
-    const previous = browseLocations.get(space?.id);
-    if (previous && previous.on === fileTab.on) return previous;
-    const current = { cwd: fileTab.root, on: fileTab.on };
-    if (space?.id && current.cwd && space.machine && space.folder) browseLocations.set(space.id, current);
-    return current;
-  }
-  const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
-  const liveCwd = pane?.cwd || f?.cwd;
-  const cwd = liveCwd || space?.folder;
-  const current = { cwd: !on && isWindows() ? cwd?.replaceAll("\\", "/") : cwd, on };
+  const on = space?.machine ?? null;
   const previous = browseLocations.get(space?.id);
-  // New terminals, cd .. and unrelated paths all keep the same Space root.
   if (previous?.cwd && previous.on === on) return previous;
-  // Follow shell navigation until the first agent establishes the local project root.
-  if (!on || !space?.folder) {
-    if (pane?.program?.agent && liveCwd && space?.id) browseLocations.set(space.id, current);
+  const allPanes = panes();
+  const ownTabs = new Set(space?.tabs?.map(t => t.id));
+  const focusedPane = actual?.pane && allPanes.find(p => p.pane === actual.pane
+    && (!space?.tabs || ownTabs.has(p.tab)));
+  const agent = focusedPane?.program?.agent && focusedPane.cwd ? focusedPane
+    : allPanes.find(p => ownTabs.has(p.tab) && p.program?.agent && p.cwd);
+  const locationFor = cwd => ({cwd: !on && isWindows() ? cwd?.replaceAll("\\", "/") : cwd, on});
+  if (space?.id && agent) {
+    const current = locationFor(agent.cwd);
+    browseLocations.set(space.id, current);
     return current;
   }
-  const base = space.folder.replaceAll("\\", "/");
-  if (current.cwd === base || current.cwd?.startsWith(base.replace(/\/$/, "") + "/")) current.cwd = base;
-  if (liveCwd && space.id) browseLocations.set(space.id, current);
-  return current;
+  // Until an agent appears, a configured remote Space has a stable starting folder.
+  if (on && space?.folder) return locationFor(space.folder);
+  const tab = selectedTab || actual?.tab;
+  const fileTab = tabContext(tab, space?.id);
+  if (fileTab && fileTab.on === on) return locationFor(fileTab.root);
+  const shell = focusedPane || allPanes.find(p => p.tab === selectedTab && p.cwd);
+  return locationFor(shell?.cwd || (actual?.pane && (!space?.tabs || ownTabs.has(actual.tab)) ? actual.cwd : null) || space?.folder);
 }
 const key = () => JSON.stringify(location());
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
