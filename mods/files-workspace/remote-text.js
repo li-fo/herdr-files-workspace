@@ -21,6 +21,8 @@ try:
     action=sys.argv[1]
     if action=='read':
         data,text,version=read(sys.argv[2]); print(json.dumps({'text':text,'version':version},ensure_ascii=False))
+    elif action=='stamp':
+        st=os.stat(sys.argv[2]); print(f'{st.st_ino}:{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}')
     elif action=='stage':
         print(tempfile.mkdtemp(prefix='herdr-editor-'))
     elif action=='cleanup':
@@ -50,6 +52,7 @@ async function remote(on, ...args) {
   if (result.code !== 0) throw new Error(result.stderr.trim() || "Remote text operation failed (Python 3 is required).");
   return result.stdout.trim();
 }
+export async function remoteTextStamp(info) { return remote(info.on, "stamp", info.file); }
 export async function loadText(info) {
   if (!info.on) return { text: await readTextFile(info.file), version: null };
   return JSON.parse(await remote(info.on, "read", info.file));

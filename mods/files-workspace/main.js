@@ -1,5 +1,3 @@
-import MarkdownPreview from "./markdown-preview.js";
-import { loadText } from "./remote-text.js";
 import { FileDrag } from "./file-drag.js";
 import { planMove, moveFiles, beginMove, endMove, matchesPath } from "./file-move.js";
 import * as host from "herdr";
@@ -240,18 +238,9 @@ export default class Files extends View {
     if (this.checkOnly) return;
     if (props()?.sidePreview) {
       const info = props().sidePreview;
-      this.sidePreview = new MarkdownPreview();
-      this.previewStatus = "Loading " + info.file;
-      cx.spawn(async cx => {
-        try {
-          const { text } = await loadText(info);
-          if (this.closed) return;
-          if (typeof text !== "string") throw new Error("Cannot read " + info.file);
-          this.sidePreview.prepare(text, cx);
-          this.previewStatus = null;
-        } catch (e) { this.previewStatus = String(e.message || e); }
-        if (!this.closed) cx.notify();
-      });
+      this.document = new Document();
+      this.document.init({ ...info, side: true, key: info.key || "side:" + JSON.stringify([info.on, info.file]),
+        root: info.root || parentOf(info.file) }, cx);
       return;
     }
     if (props()?.document) { this.document = new Document(); return this.document.init(props().document, cx); }
@@ -612,7 +601,7 @@ export default class Files extends View {
     if (req.action === "preview-right") {
       if (focused()?.pane !== req.previewPane) return;
       run("pane.split", { pane: req.previewPane, direction: "right", mod: "files-workspace",
-        props: { sidePreview: { file: req.path, on: req.on } } });
+        props: { sidePreview: { file: req.path, on: req.on, root: this.projectRoot || this.root, tab: focused()?.tab, key: "side:" + req.id } } });
       return;
     }
     if (req.action === "move-choice") { this.resolveMove(req, cx); return; }
@@ -1072,7 +1061,6 @@ export default class Files extends View {
     this.stopWatch();
     if (props()?.moveConflict && !this.conflictAnswered) this.conflictChoice("cancel");
     this.closed = true;
-    this.sidePreview?.close();
     if (this.moveJob && !this.batchBusy) this.finishMove(null, {}, true); this.document?.close(); if (this.img) exec("rm", ["-rf", parentOf(this.img.abs)]).catch(() => {}); }
 
   rows(prefix, depth, out, t, dark) {
@@ -1160,9 +1148,6 @@ export default class Files extends View {
   render(cx) {
     if (this.checkOnly) return div();
     recordTabVisit();
-    if (this.sidePreview) return v_flex().size_full()
-      .child(div().px(10).py(4).truncate().child(props().sidePreview.file.split(/[\\/]/).pop()))
-      .child(this.previewStatus ? div().p(12).child(this.previewStatus) : this.sidePreview.render());
     if (this.document) return this.document.render(cx);
     if (props()?.menu) return this.menu(theme());
     if (props()?.confirm) return this.confirm(theme());

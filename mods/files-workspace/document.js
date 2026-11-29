@@ -7,7 +7,7 @@ import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
 import { theme, settings, nextCommand, shared, run, focused, layout, setShared } from "herdr";
 import { TextBuffer } from "./text-buffer.js";
 import { TAB_KEY } from "./file-tabs.js";
-import { loadText, saveText } from "./remote-text.js";
+import { loadText, saveText, remoteTextStamp } from "./remote-text.js";
 import { readDraft, persistDraft, restoreDraft } from "./drafts.js";
 
 export function language(file) {
@@ -21,13 +21,15 @@ export default class Document {
     this.keys = cx.focus_handle();
     this.info = info;
     this.markdown = /\.(md|markdown|mdown|mkd)$/i.test(info.file);
-    this.previewMode = false; this.closed = false;
+    this.previewMode = Boolean(info.side); this.closed = false;
     this.headerToken = `${Date.now()}-${Math.random()}`;
     this.error = null;
     this.saving = false;
     this.load(cx);
     // Do not persist the entire document or redraw all mods on every keystroke.
     cx.timer.every(1000, () => this.flushDraft());
+    cx.timer.every(info.on ? 6000 : 3000, cx => this.checkDisk(cx));
+    if (info.side) return;
     cx.spawn(async cx => {
       for (;;) {
         const command = await nextCommand();
@@ -38,7 +40,25 @@ export default class Document {
       }
     });
   }
-  load(cx) {
+  checkDisk(cx) {
+    const buffer = this.buffer;
+    const tab = this.info.tab || (shared(TAB_KEY) || {})[this.info.key]?.tab;
+    if ((tab && focused()?.tab !== tab) || !buffer || buffer.dirty || this.checking || !this.canEdit()) return;
+    this.checking = true;
+    const baseline = buffer.baseRaw;
+    cx.spawn(async cx => {
+      try {
+        const stamp = this.info.on ? await remoteTextStamp(this.info) : null;
+        if (stamp && stamp === this.diskStamp) return;
+        const loaded = await loadText(this.info);
+        if (!this.canEdit() || this.buffer !== buffer || buffer.dirty || buffer.baseRaw !== baseline) return;
+        if (loaded.text !== baseline) this.load(cx, loaded);
+        this.diskStamp = stamp;
+      } catch { /* Retry transient read failures on the next check. */ }
+      finally { this.checking = false; }
+    });
+  }
+  load(cx, diskUpdate) {
     if (isMoving(this.info)) return;
     if (this.closed || this.loading || this.saving) return;
     this.loading = true;
@@ -47,9 +67,10 @@ export default class Document {
     cx.spawn(async cx => {
       try {
         let loaded, loadError;
-        try { loaded = await loadText(this.info); }
+        try { loaded = diskUpdate || await loadText(this.info); }
         catch (error) { if (!readDraft(this.info.key) || this.discardArmed) throw error; loadError = String(error.message || error); }
         if (this.closed) return;
+        if (diskUpdate && this.buffer?.dirty) return;
         const restored = this.discardArmed
           ? { buffer: new TextBuffer(loaded.text), version: loaded.version, note: null }
           : restoreDraft(this.info.key, loaded);
@@ -73,7 +94,7 @@ export default class Document {
     });
   }
   publishHeader() {
-    if (this.closed) return;
+    if (this.closed || this.info.side) return;
     const state = { markdown: Boolean(this.markdown), preview: Boolean(this.previewMode), token: this.headerToken, ready: Boolean(this.buffer), dirty: Boolean(this.buffer?.dirty), saving: Boolean(this.saving), loading: Boolean(this.loading), discard: Boolean(this.discardArmed) };
     const encoded = JSON.stringify(state);
     if (encoded !== this.headerState) {
@@ -178,9 +199,9 @@ export default class Document {
   render(cx) {
     if (isMoving(this.info)) return div().p(12).child("File operation in progress…");
     const t = theme();
-    this.followLink();
+    if (!this.info.side) this.followLink();
     const font = settings();
-    const pathInHeader = JSON.stringify(layout()).includes("files-workspace-header");
+    const pathInHeader = !this.info.side && JSON.stringify(layout()).includes("files-workspace-header");
     const button = (id, label, action) => div().id(id).px(9).py(4).rounded(5).cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => action(cx)).child(label);
     return v_flex().track_focus(this.keys).size_full().min_h(0).bg(t.background).text_color(t.foreground)
       .on_key_up((e, cx) => this.searchKeyUp(e, cx))
@@ -199,6 +220,6 @@ export default class Document {
       .when(Boolean(this.error) && Boolean(this.editor), el => el.child(div().px(12).py(8).text_size(12).text_color(t.ansi1).child(this.error)))
       .when(Boolean(this.note), el => el.child(div().px(12).py(6).text_size(12).text_color(t.muted).child(this.note)))
       .when(Boolean(this.search?.visible) && !this.previewMode, el => el.child(this.search.render(cx)))
-      .child(this.previewMode ? this.renderPreview() : this.editor ? Editor.new(this.editor).font_family(font.font_family).text_size(font.font_size ?? 13).flex_1().min_h(0) : div().p(16).text_color(t.muted).child(this.error || "Loading file…"));
+      .child(this.previewMode && this.buffer ? this.renderPreview() : this.editor ? Editor.new(this.editor).font_family(font.font_family).text_size(font.font_size ?? 13).flex_1().min_h(0) : div().p(16).text_color(t.muted).child(this.error || "Loading file…"));
   }
 }
