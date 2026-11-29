@@ -1,3 +1,5 @@
+import { loadText } from "./remote-text.js";
+import { TextBuffer } from "./text-buffer.js";
 import { FileDrag } from "./file-drag.js";
 import { planMove, moveFiles, beginMove, endMove, matchesPath } from "./file-move.js";
 import * as host from "herdr";
@@ -162,8 +164,8 @@ const menuActions = (target, t = T()) => target.items?.length > 1
 const MENU = target => {
   const actions = menuActions(target);
   if (target.newOnly) return actions;
-  if (target.previewPane && !target.dir && target.items?.length === 1 && /\.(?:md|markdown|mdown|mkd)$/i.test(target.path))
-    actions.unshift(["preview-right", "Open Preview to the Right", "file-plus.svg"]);
+  if (target.previewPane && !target.dir && target.items?.length === 1)
+    actions.unshift(["open-right", "Open to the Right", "file-plus.svg"]);
   return [...actions, null, ["reload", "Reload", "reload.svg"]];
 };
 // A name typed for a new entry or a rename: one path component.
@@ -598,12 +600,7 @@ export default class Files extends View {
     this.lastRequest = req.id;
     setShared(REQUEST, null);
     if (req.action === "reload") return this.toolbar("reload", cx);
-    if (req.action === "preview-right") {
-      if (focused()?.pane !== req.previewPane) return;
-      run("pane.split", { pane: req.previewPane, direction: "right", mod: "files-workspace",
-        props: { sidePreview: { file: req.path, on: req.on, root: this.projectRoot || this.root, tab: focused()?.tab, key: "side:" + req.id } } });
-      return;
-    }
+    if (req.action === "open-right") return this.openRight(req, cx);
     if (req.action === "move-choice") { this.resolveMove(req, cx); return; }
     if (req.action === "drop-choice") {
       if (["move","copy"].includes(req.operation)) this.moveItems(req,req.destination,cx);
@@ -1041,6 +1038,29 @@ export default class Files extends View {
     this.selection ||= new FileSelection();
     this.selected = this.selection.click({path, dir}, visibleFiles(this.entries, this.folders), modifiers);
     this.keys?.focus();
+  }
+
+  openRight(req, cx) {
+    const target = focused();
+    if (!target?.pane || target.pane !== req.previewPane) return;
+    const info = { file: req.path, root: this.root, projectRoot: this.projectRoot || this.root,
+      on: req.on, tab: target.tab, key: "side:" + req.id };
+    cx.spawn(async () => {
+      try {
+        const image = IMAGE.test(info.file);
+        if (!image) {
+          if (/\.(pdf|docx?|xlsx?|pptx?|zip|gz|7z|rar|exe|dll)$/i.test(info.file))
+            throw new Error("No built-in viewer for this file format.");
+          // Validate before splitting. The new pane reads its own current disk snapshot.
+          new TextBuffer((await loadText(info)).text);
+        }
+        if (this.closed || focused()?.pane !== target.pane || focused()?.tab !== target.tab) return;
+        run("pane.split", { pane: target.pane, direction: "right", mod: "files-workspace",
+          props: image ? { viewer: info } : { sidePreview: info } });
+      } catch (error) {
+        notify({ title: "Cannot open file on the right", body: String(error.message || error), level: "error" });
+      }
+    });
   }
 
   openTab(path, cx) {

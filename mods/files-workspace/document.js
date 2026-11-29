@@ -21,7 +21,7 @@ export default class Document {
     this.keys = cx.focus_handle();
     this.info = info;
     this.markdown = /\.(md|markdown|mdown|mkd)$/i.test(info.file);
-    this.previewMode = Boolean(info.side); this.closed = false;
+    this.previewMode = Boolean(info.side && this.markdown); this.closed = false;
     this.headerToken = `${Date.now()}-${Math.random()}`;
     this.error = null;
     this.saving = false;
