@@ -1,3 +1,5 @@
+import MarkdownPreview from "./markdown-preview.js";
+import { loadText } from "./remote-text.js";
 import { FileDrag } from "./file-drag.js";
 import { planMove, moveFiles, beginMove, endMove, matchesPath } from "./file-move.js";
 import * as host from "herdr";
@@ -130,7 +132,7 @@ const parentOf = path => {
 };
 
 // A menu row is [action, label, icon]; null draws a divider.
-const MENU = (target, t = T()) => target.items?.length > 1
+const menuActions = (target, t = T()) => target.items?.length > 1
   ? [["open-selected", "Open selected files", "file-plus.svg"],
      ["move-to", "Move to…", "folder-plus.svg"],
       ["copy-to", "Copy to…", "copy.svg"],
@@ -159,6 +161,13 @@ const MENU = (target, t = T()) => target.items?.length > 1
       // Here: the Trash (Put Back works); another machine has none, so it asks and deletes.
       target.on ? ["delete", t.delete, "trash.svg"] : ["trash", t.moveToTrash, "trash.svg"],
     ];
+const MENU = target => {
+  const actions = menuActions(target);
+  if (target.newOnly) return actions;
+  if (target.previewPane && !target.dir && target.items?.length === 1 && /\.(?:md|markdown|mdown|mkd)$/i.test(target.path))
+    actions.unshift(["preview-right", "Open Preview to the Right", "file-plus.svg"]);
+  return [...actions, null, ["reload", "Reload", "reload.svg"]];
+};
 // A name typed for a new entry or a rename: one path component.
 const validName = (n, on) => n !== "" && n !== "." && n !== ".." && !/[\/\u0000-\u001f]/.test(n)
   && (on || !isWindows() || (!/[<>:"\\|?*]/.test(n) && !/[. ]$/.test(n) && !/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(n)));
@@ -229,6 +238,22 @@ export default class Files extends View {
   init(_props, cx) {
     this.checkOnly = typeof host !== "undefined" && host.checking?.() === true;
     if (this.checkOnly) return;
+    if (props()?.sidePreview) {
+      const info = props().sidePreview;
+      this.sidePreview = new MarkdownPreview();
+      this.previewStatus = "Loading " + info.file;
+      cx.spawn(async cx => {
+        try {
+          const { text } = await loadText(info);
+          if (this.closed) return;
+          if (typeof text !== "string") throw new Error("Cannot read " + info.file);
+          this.sidePreview.prepare(text, cx);
+          this.previewStatus = null;
+        } catch (e) { this.previewStatus = String(e.message || e); }
+        if (!this.closed) cx.notify();
+      });
+      return;
+    }
     if (props()?.document) { this.document = new Document(); return this.document.init(props().document, cx); }
     if (props()?.ask) return this.initAsk(cx);
     if (props()?.menu || props()?.confirm || props()?.moveConflict || props()?.dropChoice) { this.at = 0; this.handle = cx.focus_handle(); this.handle.focus(); return; }
@@ -572,6 +597,7 @@ export default class Files extends View {
     }
     if (path) { target.rootPath = this.root; target.items ||= [{path,dir}]; }
     target.relativePath = relativePath(target.path, this.projectRoot || this.root, !this.on && isWindows());
+    target.previewPane = focused()?.pane;
     target.previewStack = props()?.previewStack;
     openOverlay({ mod: "files-workspace", kind: "popup", width: downloadDirectory() ? 460 : 250, height: menuHeight(MENU(target)), props: { menu: target } });
   }
@@ -582,6 +608,13 @@ export default class Files extends View {
     if (!req || req.from !== this.me || req.id === this.lastRequest) return;
     this.lastRequest = req.id;
     setShared(REQUEST, null);
+    if (req.action === "reload") return this.toolbar("reload", cx);
+    if (req.action === "preview-right") {
+      if (focused()?.pane !== req.previewPane) return;
+      run("pane.split", { pane: req.previewPane, direction: "right", mod: "files-workspace",
+        props: { sidePreview: { file: req.path, on: req.on } } });
+      return;
+    }
     if (req.action === "move-choice") { this.resolveMove(req, cx); return; }
     if (req.action === "drop-choice") {
       if (["move","copy"].includes(req.operation)) this.moveItems(req,req.destination,cx);
@@ -1039,6 +1072,7 @@ export default class Files extends View {
     this.stopWatch();
     if (props()?.moveConflict && !this.conflictAnswered) this.conflictChoice("cancel");
     this.closed = true;
+    this.sidePreview?.close();
     if (this.moveJob && !this.batchBusy) this.finishMove(null, {}, true); this.document?.close(); if (this.img) exec("rm", ["-rf", parentOf(this.img.abs)]).catch(() => {}); }
 
   rows(prefix, depth, out, t, dark) {
@@ -1126,6 +1160,9 @@ export default class Files extends View {
   render(cx) {
     if (this.checkOnly) return div();
     recordTabVisit();
+    if (this.sidePreview) return v_flex().size_full()
+      .child(div().px(10).py(4).truncate().child(props().sidePreview.file.split(/[\\/]/).pop()))
+      .child(this.previewStatus ? div().p(12).child(this.previewStatus) : this.sidePreview.render());
     if (this.document) return this.document.render(cx);
     if (props()?.menu) return this.menu(theme());
     if (props()?.confirm) return this.confirm(theme());
