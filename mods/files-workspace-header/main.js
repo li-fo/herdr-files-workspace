@@ -54,7 +54,8 @@ export default class Pane extends View {
     const t = theme();
     const p = this.me();
     if (!p) return div();
-    const file = p.mod === "files-workspace" ? Object.values(shared("files-workspace.file-tabs") || {}).find(item => item.tab === p.tab) : null;
+    const file = p.mod === "files-workspace" && panes().filter(other => other.tab === p.tab && other.mod === p.mod).length === 1 ? Object.values(shared("files-workspace.file-tabs") || {}).find(item => item.tab === p.tab) : null;
+    const path = file ? relativePath(file.file, file.projectRoot || file.root, !file.on) : folder(p.cwd);
     const editor = file ? shared("files-workspace.editor:" + file.key) : null;
     const name = ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
     const pic = icon(p.program, 14, t.dim);
@@ -73,9 +74,15 @@ export default class Pane extends View {
       .on_click(() => run("pane.focus", { pane }))
       .when(Boolean(pic), (el) => el.child(pic))
       .when(!file, el => el.child(div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name)))
-      .child(div().flex_1().truncate().text_color(t.dim).child(file ? relativePath(file.file, file.projectRoot || file.root, !file.on) : folder(p.cwd)))
+      .child(div().flex_1().truncate().text_color(t.dim).when(Boolean(file), el => el.id("copy-relative-path-" + pane).cursor_pointer().on_click((_e, cx) => {
+        cx.stop_propagation(); cx.write_to_clipboard(path);
+      })).child(path))
       .when(Boolean(editor), el => el
         .child(div().flex_none().text_color(t.dim).child(editor.saving ? "Saving…" : editor.dirty ? "Modified" : ""))
+        .when(editor.ready, el => el
+          .child(this.editorButton(t, file, editor, "font-down", "−"))
+          .child(this.editorButton(t, file, editor, "font-reset", String(editor.fontSize)))
+          .child(this.editorButton(t, file, editor, "font-up", "+")))
         .when(editor.ready && editor.markdown, el => el.child(this.editorButton(t, file, editor, "preview", editor.preview ? "Source" : "Preview")))
         .when(editor.ready, el => el.child(this.editorButton(t, file, editor, "find", "Find")))
         .when(editor.ready, el => el.child(this.editorButton(t, file, editor, "save", "Save")))

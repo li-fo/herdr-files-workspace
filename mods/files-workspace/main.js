@@ -1208,6 +1208,10 @@ export default class Files extends View {
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .when(Boolean(this.file) && !props()?.viewer, el => el.child(div().id("files-back").w(20).cursor_pointer().text_color(t.muted).on_click((_e, cx) => { this.show(null); cx.notify(); }).child("←")))
         .child(h_flex().flex_1().min_w(0).gap(6).items_center().text_size(12).text_color(t.dim)
+          .when(Boolean(this.file) && Boolean(props()?.viewer), el => el.id("viewer-copy-path").cursor_pointer().on_click((_event, cx) => {
+            cx.stop_propagation();
+            cx.write_to_clipboard(relativePath(props().viewer.file, this.projectRoot || this.root, !this.on && isWindows()));
+          }))
           .when(Boolean(this.file), el => el.child(image(icon(this.file, false, false, dark)).size(14).flex_none()))
           .child(div().min_w(0).truncate().child(this.file ? relativePath(`${this.root}/${this.file}`, this.projectRoot || this.root, !this.on && isWindows()) : (this.root ? this.root.replaceAll("\\", "/").replace(/\/$/, "").split("/").pop() || "/" : "")))
           .when(this.md !== null && Boolean(this.file), el => el.child(div().id("files-md-toggle").flex_none().px(8).py(2).ml(4).rounded(6).border_1().border_color(t.border)

@@ -4,7 +4,7 @@ import MarkdownPreview from "./markdown-preview.js";
 import { relativePath } from "./paths.js";
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
-import { theme, settings, nextCommand, shared, run, focused, layout, setShared } from "herdr";
+import { theme, settings, nextCommand, shared, run, focused, panes, layout, setShared } from "herdr";
 import { TextBuffer } from "./text-buffer.js";
 import { TAB_KEY } from "./file-tabs.js";
 import { loadText, saveText, remoteTextStamp } from "./remote-text.js";
@@ -93,9 +93,17 @@ export default class Document {
       if (!this.closed) cx.notify();
     });
   }
+  baseFontSize() { return this.previewMode ? 14 : settings().font_size ?? 13; }
+  fontSize() { return Math.max(1, this.baseFontSize() + (this.fontOffset || 0)); }
+  changeFont(action, cx) {
+    const base = this.baseFontSize();
+    const next = action === "font-reset" ? base : this.fontSize() + (action === "font-up" ? 1 : -1);
+    this.fontOffset = Math.max(Math.min(8, base), Math.min(Math.max(72, base), next)) - base;
+    this.publishHeader(); cx.notify();
+  }
   publishHeader() {
     if (this.closed || this.info.side) return;
-    const state = { markdown: Boolean(this.markdown), preview: Boolean(this.previewMode), token: this.headerToken, ready: Boolean(this.buffer), dirty: Boolean(this.buffer?.dirty), saving: Boolean(this.saving), loading: Boolean(this.loading), discard: Boolean(this.discardArmed) };
+    const state = { fontSize: this.fontSize(), markdown: Boolean(this.markdown), preview: Boolean(this.previewMode), token: this.headerToken, ready: Boolean(this.buffer), dirty: Boolean(this.buffer?.dirty), saving: Boolean(this.saving), loading: Boolean(this.loading), discard: Boolean(this.discardArmed) };
     const encoded = JSON.stringify(state);
     if (encoded !== this.headerState) {
       this.headerState = encoded;
@@ -117,7 +125,8 @@ export default class Document {
     if (!request || request.token !== this.headerToken || request.id === this.headerRequest) return;
     this.headerRequest = request.id;
     setShared(key, null);
-    if (request.action === "save") this.save(cx);
+    if (["font-up", "font-down", "font-reset"].includes(request.action)) this.changeFont(request.action, cx);
+    else if (request.action === "save") this.save(cx);
     else if (request.action === "reload") this.reload(cx);
     else if (request.action === "preview") this.togglePreview(cx);
     else if (request.action === "find") this.openSearch(false, cx);
@@ -145,7 +154,7 @@ export default class Document {
     this.preview ||= new MarkdownPreview();
     this.preview.prepare(this.buffer.text, cx);
   }
-  renderPreview() { return this.preview?.render() || div(); }
+  renderPreview() { return this.preview?.render(this.fontSize()) || div(); }
   updateTitle() {
     this.publishHeader();
     const tab = (shared(TAB_KEY) || {})[this.info.key]?.tab;
@@ -201,7 +210,10 @@ export default class Document {
     const t = theme();
     if (!this.info.side) this.followLink();
     const font = settings();
-    const pathInHeader = !this.info.side && JSON.stringify(layout()).includes("files-workspace-header");
+    this.publishHeader();
+    const tab = (shared(TAB_KEY) || {})[this.info.key]?.tab;
+    const path = relativePath(this.info.file, this.info.projectRoot || this.info.root, !this.info.on);
+    const pathInHeader = !this.info.side && panes().filter(p => p.tab === tab && p.mod === "files-workspace").length <= 1 && JSON.stringify(layout()).includes("files-workspace-header");
     const button = (id, label, action) => div().id(id).px(9).py(4).rounded(5).cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => action(cx)).child(label);
     return v_flex().track_focus(this.keys).size_full().min_h(0).bg(t.background).text_color(t.foreground)
       .on_key_up((e, cx) => this.searchKeyUp(e, cx))
@@ -211,8 +223,12 @@ export default class Document {
         else if (e.keystroke === "ctrl-s" || e.keystroke === "cmd-s") { cx.stop_propagation(); this.save(cx); }
       })
       .when(!pathInHeader, el => el.child(h_flex().h(36).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
-        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(pathInHeader ? "" : relativePath(this.info.file, this.info.projectRoot || this.info.root, !this.info.on)))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).id("file-copy-path").cursor_pointer().on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(path); }).child(path))
         .child(div().text_color(t.dim).child(this.saving ? "Saving…" : this.buffer?.dirty ? "Modified" : ""))
+        .when(Boolean(this.buffer), el => el
+          .child(button("font-down", "−", cx => this.changeFont("font-down", cx)))
+          .child(button("font-reset", String(this.fontSize()), cx => this.changeFont("font-reset", cx)))
+          .child(button("font-up", "+", cx => this.changeFont("font-up", cx))))
         .when(Boolean(this.buffer), el => el.child(button("file-save", "Save", cx => this.save(cx))))
         .when(Boolean(this.buffer), el => el.child(button("file-find", "Find", cx => this.openSearch(false, cx))))
         .when(this.markdown && Boolean(this.buffer), el => el.child(button("file-preview", this.previewMode ? "Source" : "Preview", cx => this.togglePreview(cx))))
@@ -220,6 +236,6 @@ export default class Document {
       .when(Boolean(this.error) && Boolean(this.editor), el => el.child(div().px(12).py(8).text_size(12).text_color(t.ansi1).child(this.error)))
       .when(Boolean(this.note), el => el.child(div().px(12).py(6).text_size(12).text_color(t.muted).child(this.note)))
       .when(Boolean(this.search?.visible) && !this.previewMode, el => el.child(this.search.render(cx)))
-      .child(this.previewMode && this.buffer ? this.renderPreview() : this.editor ? Editor.new(this.editor).font_family(font.font_family).text_size(font.font_size ?? 13).flex_1().min_h(0) : div().p(16).text_color(t.muted).child(this.error || "Loading file…"));
+      .child(this.previewMode && this.buffer ? this.renderPreview() : this.editor ? Editor.new(this.editor).font_family(font.font_family).text_size(this.fontSize()).flex_1().min_h(0) : div().p(16).text_color(t.muted).child(this.error || "Loading file…"));
   }
 }
