@@ -1,5 +1,5 @@
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex, Input, InputState } from "gpui-base";
+import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
 import { agents, spaces, theme, hc } from "herdr";
 import { relativePath } from "./paths.js";
 
@@ -79,7 +79,7 @@ export default class ReviewNotes {
   beginEdit(item, cx) {
     this.menu = null;
     this.draft = {...item};
-    this.input ||= InputState.new({placeholder:"Review comment"});
+    this.input ||= TextareaState.new({placeholder:"Review comment", rows:6});
     this.input.set_value(item.comment || "");
     const draft = this.draft;
     cx.notify();
@@ -108,35 +108,44 @@ export default class ReviewNotes {
     let card = v_flex().id(editing ? "review-editor-card" : "review-menu-card").max_w_full().text_size(fontSize).text_color(t.foreground).gap(3).p(6)
       .bg(t.popover).border_1().border_color(t.border).rounded(6);
     if (editing) {
-      card = card.w(360).child(div().child(this.draft.id ? "Edit Note" : "Add Note"))
-        .child(div().truncate().text_color(t.muted).child(this.draft.quote))
-        .child(Input.new(this.input).h(Math.max(32,fontSize+16)).px(8).text_size(fontSize).rounded(4).bg(t.raised))
-        .child(h_flex().child(action("save",this.draft.id ? "Save changes" : "Add note",()=>this.finishEdit()))
+      card = card.w(560).max_h_full().gap(8).p(12).child(div().child(this.draft.id ? "Edit Note" : "Add Note"))
+        .child(div().max_h(fontSize*4).overflow_y_scrollbar().text_color(t.muted).child(this.draft.quote))
+        .child(Textarea.new(this.input).w_full().h(Math.max(130,Math.min(240,fontSize*10))).px(10).py(6).text_size(fontSize).rounded(4).bg(t.raised))
+        .child(h_flex().w_full().justify_end().gap(6).child(action("save",this.draft.id ? "Save changes" : "Add note",()=>this.finishEdit()))
           .child(action("cancel","Cancel",dismiss)));
     } else {
       card = card.absolute().left(this.menu.x).top(this.menu.y).w(260);
       const menu = this.menu;
-      const targets = menu.recipientNote ? this.targets().filter(a=>a.status === "idle") : [];
+      const targets = menu.sendNotes ? this.targets().filter(a=>a.status === "idle") : [];
       if (menu.notes.length > 3 || targets.length > 3 || fontSize > 24) card = card.h(180).overflow_y_scrollbar();
-      if (menu.recipientNote) {
-        card = card.child(div().px(8).text_color(t.muted).child("Send to"));
+      if (menu.sendNotes) {
+        card = card.child(div().px(8).text_color(t.muted).child("Send "+menu.sendNotes.length+" to"));
         if (!targets.length) card = card.child(div().px(8).child("No idle agent in this Space."));
         for (const a of targets) card = card.child(action(a.address, a.tab_name || a.address, cx=>{
-          this.menu = null; this.open = true; this.send(a.address,cx,[menu.recipientNote]); cx.notify();
+          this.menu = null; this.open = true; this.send(a.address,cx,menu.sendNotes); cx.notify();
         },true,"send",a.address));
       } else if (menu.pickNote) {
         for (const n of menu.notes) card = card.child(action(n.id,"L"+n.line,cx=>{
-          menu.recipientNote=n; cx.notify();
+          menu.sendNotes=[n]; cx.notify();
         },true,"send",n.quote));
       } else {
         if (menu.selected) card = card.child(action("add","Add Note",cx=>this.beginEdit(menu.selected,cx),true,"file-plus"));
         for (const n of menu.notes) card = card.child(action(n.id,"Edit Note",cx=>this.beginEdit(n,cx),true,"pen",
           menu.notes.length > 1 ? "L"+n.line+" · "+n.quote : ""));
         if (menu.notes.length) card = card.child(div().h(1).bg(t.border)).child(action("send","Send",cx=>{
-          if (menu.notes.length === 1) menu.recipientNote = menu.notes[0];
+          if (menu.notes.length === 1) menu.sendNotes = [menu.notes[0]];
           else menu.pickNote = true;
           cx.notify();
         },true,"send"));
+        if (menu.notes.length && this.notes.length > 1) {
+          const count = this.notes.length;
+          card = card.child(action("send-all","Send ("+count+")",cx=>{
+            if (this.notes.some(n=>n.start===null)) {
+              this.menu=null; this.open=true; this.status="Check source for unresolved notes before sending all.";
+            } else menu.sendNotes=[...this.notes];
+            cx.notify();
+          },true,"send"));
+        }
       }
     }
     return div().absolute().inset_0().flex().items_center().justify_center()
