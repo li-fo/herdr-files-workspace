@@ -151,7 +151,7 @@ export default class Document {
     this.publishHeader(); cx.notify();
   }
   preparePreview(cx) {
-    this.preview ||= new MarkdownPreview();
+    this.preview ||= new MarkdownPreview(this.info);
     this.preview.prepare(this.buffer.text, cx);
   }
   renderPreview() { return this.preview?.render(this.fontSize()) || div(); }

@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import { markdownBlocks } from "../mods/files-workspace/markdown-blocks.js";
+const source=fs.readFileSync("mods/files-workspace/review-notes.js","utf8").replace(/^import .*;$/gm,"").replaceAll("export function","function").replace("export default class","class");
+let result=1, calls=[], pending;
+const agents=()=>[{space:"s",address:"frontend/t4",status:"idle"},{space:"other",address:"t9",status:"idle"}];
+const {ReviewNotes,anchor,relocate}=vm.runInNewContext(source+"\n({ReviewNotes,anchor,relocate})",{
+  agents,spaces:()=>[],relativePath:()=>"docs/test.md",hc:async args=>{calls.push(args);return {code:result,stderr:"busy"};}
+});
+const text="앞😀\n~~~mermaid\nA-->B\n~~~\n뒤 😀 **선택**";
+const block=markdownBlocks(text).at(-1);
+assert.equal(text.slice(block.start),block.text);
+const review=new ReviewNotes({file:"/repo/docs/test.md",space:"s"});
+review.update(text);
+let listener;
+review.decorate({on_selection_change(f){listener=f;return this;}},block,1,()=>1);
+const index=block.text.indexOf("선택");
+const cx={notify(){},spawn(f){pending=f(cx);}};
+listener({range:{start:index,end:index+2}},cx);
+assert.equal(review.selected.quote,"선택");assert.equal(review.selected.line,5);
+review.notes.push({...review.selected,comment:"표현 확인"});
+review.update("intro\n"+text);
+assert.equal(review.notes[0].start,text.indexOf("선택")+6);
+assert.equal(review.notes[0].line,6);
+review.send("t9",cx);assert.equal(calls.length,0);
+review.send("frontend/t4",cx);await pending;
+assert.equal(review.notes.length,1);
+assert.deepEqual(Array.from(calls[0]).slice(0,5),["send","--if","idle","--","frontend/t4"]);
+assert.match(calls[0][5],/Line 6\n> 선택/);
+result=0;review.send("frontend/t4",cx);await pending;assert.equal(review.notes.length,0);
+const repeated=anchor("abc",0,3);assert.equal(relocate(repeated,"abc abc"),null);
+assert.equal(relocate(repeated,"removed"),null);
+console.log("PASS Markdown offsets, reanchoring, recipient scope, idle guard and send failure recovery");

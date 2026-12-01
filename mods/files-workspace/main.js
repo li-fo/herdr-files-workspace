@@ -1044,7 +1044,7 @@ export default class Files extends View {
     const target = focused();
     if (!target?.pane || target.pane !== req.previewPane) return;
     const info = { file: req.path, root: this.root, projectRoot: this.projectRoot || this.root,
-      on: req.on, tab: target.tab, key: "side:" + req.id };
+      on: req.on, space: target.space, tab: target.tab, key: "side:" + req.id };
     cx.spawn(async () => {
       try {
         const image = IMAGE.test(info.file);
