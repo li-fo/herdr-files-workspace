@@ -57,6 +57,6 @@ export default class MarkdownPreview {
       })
       .on_size_change(size=>{this.height=size.height/(settings().zoom || 1);})
       .child(review.toolbar()).child(body)
-      .when(Boolean(review.menu || review.draft),el=>el.child(review.layer()));
+      .when(Boolean(review.menu || review.draft),el=>el.child(review.layer(fontSize)));
   }
 }

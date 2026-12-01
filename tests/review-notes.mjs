@@ -48,3 +48,8 @@ assert.equal(review.notes.length,1);assert.equal(selectedNote.comment,"updated")
 review.beginEdit(anchor(text,0,1),popupCx);review.input.set_value("new");review.finishEdit();
 assert.equal(review.notes.length,2);
 console.log("PASS context note candidates and popup add/edit");
+const kept=review.notes[0], single=review.notes[1];
+review.send("frontend/t4",cx,[single]);await pending;
+assert.equal(review.notes.length,1);assert.equal(review.notes[0],kept);
+assert.match(calls.at(-1)[5],/Comment: new/);assert.doesNotMatch(calls.at(-1)[5],/Comment: updated/);
+console.log("PASS context Send submits only the chosen note");

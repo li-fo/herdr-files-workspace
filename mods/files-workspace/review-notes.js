@@ -1,4 +1,4 @@
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { agents, spaces, theme, hc } from "herdr";
 import { relativePath } from "./paths.js";
@@ -47,11 +47,11 @@ export default class ReviewNotes {
     const space = this.info.space || spaces().find(s => s.tabs?.some(t => t.id === this.info.tab))?.id;
     return agents().filter(a => space && a.space === space);
   }
-  send(address, cx) {
-    if (this.sending || !this.notes.length || this.notes.some(n => n.start === null)) return;
+  send(address, cx, selection = this.notes) {
+    if (this.sending || !selection.length || selection.some(n => n.start === null || !this.notes.includes(n))) return;
     const agent = this.targets().find(a => a.address === address && a.status === "idle");
     if (!agent) { this.status = "Agent is no longer idle."; cx.notify(); return; }
-    const notes = [...this.notes].sort((a,b) => a.start-b.start);
+    const notes = [...selection].sort((a,b) => a.start-b.start);
     const path = relativePath(this.info.file,this.info.projectRoot || this.info.root,!this.info.on);
     const message = ["Markdown review: " + path, ...notes.map(n => "Line " + n.line + "\n" +
       n.quote.split("\n").map(line => "> " + line).join("\n") + "\nComment: " + n.comment)].join("\n\n");
@@ -94,28 +94,50 @@ export default class ReviewNotes {
     } else this.notes.push({...this.draft, id:++this.seq, comment});
     this.draft = null; this.status = "";
   }
-  layer() {
+  layer(fontSize) {
     if (!this.menu && !this.draft) return null;
     const t = theme(), editing = Boolean(this.draft);
     const dismiss = cx => { this.menu = null; this.draft = null; cx.notify(); };
-    const action = (id,label,fn, menuItem = false) => div().id("review-popup-"+id).px(8).py(5).cursor_pointer()
+    const action = (id,label,fn, menuItem = false, icon, detail) => h_flex().items_center().gap(8).rounded(4).id("review-popup-"+id).px(8).py(5).cursor_pointer()
       .hover(s=>s.bg(t.hover))
       .when(menuItem, el => el.on_mouse_down("left",(_e,cx)=>{cx.stop_propagation();fn(cx);}))
-      .when(!menuItem, el => el.on_click((_e,cx)=>{cx.stop_propagation();fn(cx);cx.notify();})).child(label);
-    let card = v_flex().id(editing ? "review-editor-card" : "review-menu-card").max_w_full().gap(5).p(8)
+      .when(!menuItem, el => el.on_click((_e,cx)=>{cx.stop_propagation();fn(cx);cx.notify();}))
+      .when(Boolean(icon), el=>el.child(svg("mods/files-workspace/"+icon+".svg").size(fontSize).flex_none().text_color(t.accent)))
+      .child(div().truncate().child(label))
+      .when(Boolean(detail),el=>el.child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(detail)));
+    let card = v_flex().id(editing ? "review-editor-card" : "review-menu-card").max_w_full().text_size(fontSize).text_color(t.foreground).gap(3).p(6)
       .bg(t.popover).border_1().border_color(t.border).rounded(6);
     if (editing) {
-      card = card.w(360).child(div().child(this.draft.id ? "View / Edit Note" : "Add Note"))
+      card = card.w(360).child(div().child(this.draft.id ? "Edit Note" : "Add Note"))
         .child(div().truncate().text_color(t.muted).child(this.draft.quote))
-        .child(Input.new(this.input).h(32).bg(t.raised))
+        .child(Input.new(this.input).h(Math.max(32,fontSize+16)).px(8).text_size(fontSize).rounded(4).bg(t.raised))
         .child(h_flex().child(action("save",this.draft.id ? "Save changes" : "Add note",()=>this.finishEdit()))
           .child(action("cancel","Cancel",dismiss)));
     } else {
       card = card.absolute().left(this.menu.x).top(this.menu.y).w(260);
-      if (this.menu.notes.length > 4) card = card.h(180).overflow_y_scrollbar();
-      const selected = this.menu.selected;
-      if (selected) card = card.child(action("add","Add Note",cx=>this.beginEdit(selected,cx),true));
-      for (const n of this.menu.notes) card = card.child(action(n.id,"View / Edit Note · L"+n.line+" · "+n.quote,cx=>this.beginEdit(n,cx),true));
+      const menu = this.menu;
+      const targets = menu.recipientNote ? this.targets().filter(a=>a.status === "idle") : [];
+      if (menu.notes.length > 3 || targets.length > 3 || fontSize > 24) card = card.h(180).overflow_y_scrollbar();
+      if (menu.recipientNote) {
+        card = card.child(div().px(8).text_color(t.muted).child("Send to"));
+        if (!targets.length) card = card.child(div().px(8).child("No idle agent in this Space."));
+        for (const a of targets) card = card.child(action(a.address, a.tab_name || a.address, cx=>{
+          this.menu = null; this.open = true; this.send(a.address,cx,[menu.recipientNote]); cx.notify();
+        },true,"send",a.address));
+      } else if (menu.pickNote) {
+        for (const n of menu.notes) card = card.child(action(n.id,"L"+n.line,cx=>{
+          menu.recipientNote=n; cx.notify();
+        },true,"send",n.quote));
+      } else {
+        if (menu.selected) card = card.child(action("add","Add Note",cx=>this.beginEdit(menu.selected,cx),true,"file-plus"));
+        for (const n of menu.notes) card = card.child(action(n.id,"Edit Note",cx=>this.beginEdit(n,cx),true,"pen",
+          menu.notes.length > 1 ? "L"+n.line+" · "+n.quote : ""));
+        if (menu.notes.length) card = card.child(div().h(1).bg(t.border)).child(action("send","Send",cx=>{
+          if (menu.notes.length === 1) menu.recipientNote = menu.notes[0];
+          else menu.pickNote = true;
+          cx.notify();
+        },true,"send"));
+      }
     }
     return div().absolute().inset_0().flex().items_center().justify_center()
       .on_key_down((e,cx)=>{if(e.key==="escape"){cx.stop_propagation();dismiss(cx);}})
