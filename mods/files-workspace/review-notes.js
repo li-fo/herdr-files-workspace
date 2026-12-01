@@ -110,7 +110,9 @@ export default class ReviewNotes {
     if (editing) {
       card = card.w(560).max_h_full().gap(8).p(12).child(div().child(this.draft.id ? "Edit Note" : "Add Note"))
         .child(div().max_h(fontSize*4).overflow_y_scrollbar().text_color(t.muted).child(this.draft.quote))
-        .child(Textarea.new(this.input).w_full().h(Math.max(130,Math.min(240,fontSize*10))).px(10).py(6).text_size(fontSize).rounded(4).bg(t.raised))
+        .child(div().id("review-comment-field").w_full().cursor_text()
+          .on_click((_e,cx)=>{ cx.stop_propagation(); this.input.focus(); })
+          .child(Textarea.new(this.input).w_full().h(Math.max(130,Math.min(240,fontSize*10))).px(10).py(6).text_size(fontSize).rounded(4).bg(t.raised)))
         .child(h_flex().w_full().justify_end().gap(6).child(action("save",this.draft.id ? "Save changes" : "Add note",()=>this.finishEdit()))
           .child(action("cancel","Cancel",dismiss)));
     } else {
@@ -150,7 +152,7 @@ export default class ReviewNotes {
     }
     return div().absolute().inset_0().flex().items_center().justify_center()
       .on_key_down((e,cx)=>{if(e.key==="escape"){cx.stop_propagation();dismiss(cx);}})
-      .child(card.on_mouse_down_out((e,cx)=>{ if (e.button === "left") dismiss(cx); }));
+      .child(card.when(!editing, el=>el.on_mouse_down_out((e,cx)=>{ if (e.button === "left") dismiss(cx); })));
   }
   toolbar() {
     const t = theme();
