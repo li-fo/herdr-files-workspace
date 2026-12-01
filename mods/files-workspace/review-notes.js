@@ -76,12 +76,14 @@ export default class ReviewNotes {
       selected.start < n.start + n.quote.length) : notes;
     return { selected: selected && {...selected}, notes: matches };
   }
-  beginEdit(item) {
+  beginEdit(item, cx) {
     this.menu = null;
     this.draft = {...item};
     this.input ||= InputState.new({placeholder:"Review comment"});
     this.input.set_value(item.comment || "");
-    this.input.focus();
+    const draft = this.draft;
+    cx.notify();
+    cx.timer.after(0, () => { if (!this.closed && this.draft === draft) this.input.focus(); });
   }
   finishEdit() {
     const comment = this.input.value().trim();
@@ -96,9 +98,11 @@ export default class ReviewNotes {
     if (!this.menu && !this.draft) return null;
     const t = theme(), editing = Boolean(this.draft);
     const dismiss = cx => { this.menu = null; this.draft = null; cx.notify(); };
-    const action = (id,label,fn) => div().id("review-popup-"+id).px(8).py(5).cursor_pointer()
-      .hover(s=>s.bg(t.hover)).on_click((_e,cx)=>{cx.stop_propagation();fn(cx);cx.notify();}).child(label);
-    let card = v_flex().id("review-card").max_w_full().gap(5).p(8)
+    const action = (id,label,fn, menuItem = false) => div().id("review-popup-"+id).px(8).py(5).cursor_pointer()
+      .hover(s=>s.bg(t.hover))
+      .when(menuItem, el => el.on_mouse_down("left",(_e,cx)=>{cx.stop_propagation();fn(cx);}))
+      .when(!menuItem, el => el.on_click((_e,cx)=>{cx.stop_propagation();fn(cx);cx.notify();})).child(label);
+    let card = v_flex().id(editing ? "review-editor-card" : "review-menu-card").max_w_full().gap(5).p(8)
       .bg(t.popover).border_1().border_color(t.border).rounded(6);
     if (editing) {
       card = card.w(360).child(div().child(this.draft.id ? "View / Edit Note" : "Add Note"))
@@ -109,13 +113,13 @@ export default class ReviewNotes {
     } else {
       card = card.absolute().left(this.menu.x).top(this.menu.y).w(260);
       if (this.menu.notes.length > 4) card = card.h(180).overflow_y_scrollbar();
-      if (this.menu.selected) card = card.child(action("add","Add Note",()=>this.beginEdit(this.menu.selected)));
-      for (const n of this.menu.notes) card = card.child(action(n.id,"View / Edit Note · L"+n.line+" · "+n.quote,()=>this.beginEdit(n)));
+      const selected = this.menu.selected;
+      if (selected) card = card.child(action("add","Add Note",cx=>this.beginEdit(selected,cx),true));
+      for (const n of this.menu.notes) card = card.child(action(n.id,"View / Edit Note · L"+n.line+" · "+n.quote,cx=>this.beginEdit(n,cx),true));
     }
     return div().absolute().inset_0().flex().items_center().justify_center()
       .on_key_down((e,cx)=>{if(e.key==="escape"){cx.stop_propagation();dismiss(cx);}})
-      .child(div().absolute().inset_0().on_mouse_down("left",(_e,cx)=>{cx.stop_propagation();dismiss(cx);}))
-      .child(card);
+      .child(card.on_mouse_down_out((e,cx)=>{ if (e.button === "left") dismiss(cx); }));
   }
   toolbar() {
     const t = theme();
