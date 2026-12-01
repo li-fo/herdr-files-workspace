@@ -19,7 +19,7 @@ export default class ReviewNotes {
   constructor(info) { this.info = info; this.notes = []; this.seq = 0; }
   update(text) {
     if (this.text === text) return;
-    this.text = text; this.selected = null;
+    this.text = text; this.selected = null; this.menu = null;
     for (const n of [...this.notes, ...(this.draft ? [this.draft] : [])]) {
       n.start = relocate(n, text);
       if (n.start !== null) n.line = text.slice(0,n.start).split("\n").length;
@@ -66,27 +66,66 @@ export default class ReviewNotes {
       finally { this.sending = false; if (!this.closed) cx.notify(); }
     });
   }
+  contextFor(block) {
+    const selected = this.selectedBlock === block.start ? this.selected : null;
+    const end = block.start + block.text.length;
+    const notes = this.notes.filter(n => n.start !== null && n.start >= block.start && n.start < end);
+    // TextView exposes the selection, but not a source offset for a pointer press.
+    // Without a selection show named candidates instead of guessing a character.
+    const matches = selected ? notes.filter(n => n.start < selected.start + selected.quote.length &&
+      selected.start < n.start + n.quote.length) : notes;
+    return { selected: selected && {...selected}, notes: matches };
+  }
+  beginEdit(item) {
+    this.menu = null;
+    this.draft = {...item};
+    this.input ||= InputState.new({placeholder:"Review comment"});
+    this.input.set_value(item.comment || "");
+    this.input.focus();
+  }
+  finishEdit() {
+    const comment = this.input.value().trim();
+    if (!comment) return;
+    if (this.draft.id) {
+      const note = this.notes.find(n => n.id === this.draft.id);
+      if (note) note.comment = comment;
+    } else this.notes.push({...this.draft, id:++this.seq, comment});
+    this.draft = null; this.status = "";
+  }
+  layer() {
+    if (!this.menu && !this.draft) return null;
+    const t = theme(), editing = Boolean(this.draft);
+    const dismiss = cx => { this.menu = null; this.draft = null; cx.notify(); };
+    const action = (id,label,fn) => div().id("review-popup-"+id).px(8).py(5).cursor_pointer()
+      .hover(s=>s.bg(t.hover)).on_click((_e,cx)=>{cx.stop_propagation();fn(cx);cx.notify();}).child(label);
+    let card = v_flex().id("review-card").max_w_full().gap(5).p(8)
+      .bg(t.popover).border_1().border_color(t.border).rounded(6);
+    if (editing) {
+      card = card.w(360).child(div().child(this.draft.id ? "View / Edit Note" : "Add Note"))
+        .child(div().truncate().text_color(t.muted).child(this.draft.quote))
+        .child(Input.new(this.input).h(32).bg(t.raised))
+        .child(h_flex().child(action("save",this.draft.id ? "Save changes" : "Add note",()=>this.finishEdit()))
+          .child(action("cancel","Cancel",dismiss)));
+    } else {
+      card = card.absolute().left(this.menu.x).top(this.menu.y).w(260);
+      if (this.menu.notes.length > 4) card = card.h(180).overflow_y_scrollbar();
+      if (this.menu.selected) card = card.child(action("add","Add Note",()=>this.beginEdit(this.menu.selected)));
+      for (const n of this.menu.notes) card = card.child(action(n.id,"View / Edit Note · L"+n.line+" · "+n.quote,()=>this.beginEdit(n)));
+    }
+    return div().absolute().inset_0().flex().items_center().justify_center()
+      .on_key_down((e,cx)=>{if(e.key==="escape"){cx.stop_propagation();dismiss(cx);}})
+      .child(div().absolute().inset_0().on_mouse_down("left",(_e,cx)=>{cx.stop_propagation();dismiss(cx);}))
+      .child(card);
+  }
   toolbar() {
     const t = theme();
     const button = (id,label,fn) => div().id("review-"+id).px(6).py(3).cursor_pointer()
       .hover(s => s.bg(t.hover)).on_mouse_down("left",(_e,cx) => { cx.stop_propagation(); fn(cx); cx.notify(); }).child(label);
-    const hasDetails = this.draft || this.notes.length || this.status;
+    const hasDetails = this.notes.length || this.status;
     let row = h_flex().items_center().gap(5)
       .child(button("list","Review notes ("+this.notes.length+")",()=>{ this.open=!this.open; }));
-    if (this.selected && !this.draft) row = row.child(button("add","+ Note",cx=>{
-      if (!this.selected) return;
-      this.draft = {...this.selected}; this.open=true;
-      this.input ||= InputState.new({placeholder:"Review comment"});
-      this.input.set_value(""); this.input.focus();
-    }));
     if (!this.open || !hasDetails) return row.h(28).flex_none().px(5).text_size(12);
     let panel = v_flex().flex_none().max_h(230).overflow_y_scrollbar().p(5).gap(4).text_size(12).child(row);
-    if (this.draft) panel = panel.child(v_flex().gap(3).child(div().truncate().child(this.draft.quote))
-      .child(Input.new(this.input).h(28).bg(t.raised))
-      .child(h_flex().child(button("save","Add note",()=>{
-        const comment=this.input.value().trim();
-        if (comment) { this.notes.push({...this.draft,id:++this.seq,comment}); this.draft=null; this.status=""; }
-      })).child(button("cancel","Cancel",()=>{this.draft=null;}))));
     for (const n of this.notes) panel = panel.child(h_flex().items_center().gap(5)
       .child(div().flex_1().child((n.start === null ? "Check source" : "L"+n.line)+" · "+n.quote+" — "+n.comment))
       .child(button("remove-"+n.id,"Remove",()=>{if (!this.sending) this.notes=this.notes.filter(item=>item!==n);})));

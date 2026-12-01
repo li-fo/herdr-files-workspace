@@ -32,7 +32,9 @@ export default class MarkdownPreview {
       .children(blocks.map((block, i) => {
         if (block.kind === "markdown") {
           const view = TextView.markdown(`preview-text-${revision}-${i}`, block.text).selectable(true);
-          return div().flex_none().text_size(fontSize).child(supported ? this.review.decorate(view, block, revision, () => this.session.revision) : view);
+          return div().flex_none().text_size(fontSize)
+            .when(supported, el => el.on_mouse_down("right", () => { this.pendingMenu = this.review.contextFor(block); }))
+            .child(supported ? this.review.decorate(view, block, revision, () => this.session.revision) : view);
         }
         const result = block.diagram;
         if (result?.file) return diagramView(block, `diagram-${revision}-${i}`, this.width || 900);
@@ -40,6 +42,21 @@ export default class MarkdownPreview {
           .child(div().text_color(t.muted).child(result?.error || error || "Rendering Mermaid…"))
           .when(Boolean(result?.error || error), el => el.child(TextView.markdown(`diagram-error-${i}`, "```text\n" + block.text + "\n```")));
       }));
-    return supported ? v_flex().flex_1().min_h(0).child(this.review.toolbar()).child(body) : body;
+    if (!supported) return body;
+    const review = this.review;
+    return v_flex().id("review-preview").relative().flex_1().min_h(0)
+      .on_mouse_down("right",(e,cx)=>{
+        const menu = this.pendingMenu; this.pendingMenu = null;
+        if (!menu || review.draft || review.sending || (!menu.selected && !menu.notes.length)) return;
+        const zoom = settings().zoom || 1;
+        const point = e.local_position || {x:0,y:0};
+        const x = point.x / zoom, y = point.y / zoom;
+        review.menu = {...menu, x:Math.max(0,Math.min(x,this.width-260)),
+          y:Math.max(0,Math.min(y,(this.height || y+180)-180))};
+        cx.stop_propagation(); cx.notify();
+      })
+      .on_size_change(size=>{this.height=size.height/(settings().zoom || 1);})
+      .child(review.toolbar()).child(body)
+      .when(Boolean(review.menu || review.draft),el=>el.child(review.layer()));
   }
 }

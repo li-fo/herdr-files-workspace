@@ -32,3 +32,18 @@ result=0;review.send("frontend/t4",cx);await pending;assert.equal(review.notes.l
 const repeated=anchor("abc",0,3);assert.equal(relocate(repeated,"abc abc"),null);
 assert.equal(relocate(repeated,"removed"),null);
 console.log("PASS Markdown offsets, reanchoring, recipient scope, idle guard and send failure recovery");
+review.update(text);
+const selectedNote = {...anchor(text,index+block.start,index+block.start+2),id:7,comment:"original"};
+review.notes=[selectedNote];
+review.selected={...selectedNote};review.selectedBlock=block.start;
+assert.equal(review.contextFor(block).notes[0].id,7);
+assert.equal(review.contextFor({start:0,text:"앞"}).notes.length,0);
+review.selected=null;
+assert.equal(review.contextFor(block).notes[0].id,7);
+review.input={set_value(value){this.text=value;},value(){return this.text;},focus(){}};
+review.beginEdit(selectedNote);assert.equal(review.input.value(),"original");
+review.input.set_value("updated");review.finishEdit();
+assert.equal(review.notes.length,1);assert.equal(selectedNote.comment,"updated");
+review.beginEdit(anchor(text,0,1));review.input.set_value("new");review.finishEdit();
+assert.equal(review.notes.length,2);
+console.log("PASS context note candidates and popup add/edit");
