@@ -70,7 +70,7 @@ export default class ReviewNotes {
     const t = theme();
     const button = (id,label,fn) => div().id("review-"+id).px(6).py(3).cursor_pointer()
       .hover(s => s.bg(t.hover)).on_mouse_down("left",(_e,cx) => { cx.stop_propagation(); fn(cx); cx.notify(); }).child(label);
-    let panel = v_flex().flex_none().max_h(230).overflow_y_scrollbar().p(5).gap(4).text_size(12);
+    const hasDetails = this.draft || this.notes.length || this.status;
     let row = h_flex().items_center().gap(5)
       .child(button("list","Review notes ("+this.notes.length+")",()=>{ this.open=!this.open; }));
     if (this.selected && !this.draft) row = row.child(button("add","+ Note",cx=>{
@@ -79,8 +79,8 @@ export default class ReviewNotes {
       this.input ||= InputState.new({placeholder:"Review comment"});
       this.input.set_value(""); this.input.focus();
     }));
-    panel = panel.child(row);
-    if (!this.open) return panel;
+    if (!this.open || !hasDetails) return row.h(28).flex_none().px(5).text_size(12);
+    let panel = v_flex().flex_none().max_h(230).overflow_y_scrollbar().p(5).gap(4).text_size(12).child(row);
     if (this.draft) panel = panel.child(v_flex().gap(3).child(div().truncate().child(this.draft.quote))
       .child(Input.new(this.input).h(28).bg(t.raised))
       .child(h_flex().child(button("save","Add note",()=>{
