@@ -4,9 +4,10 @@ import vm from "node:vm";
 import { markdownBlocks } from "../mods/files-workspace/markdown-blocks.js";
 const source=fs.readFileSync("mods/files-workspace/review-notes.js","utf8").replace(/^import .*;$/gm,"").replaceAll("export function","function").replace("export default class","class");
 let result=1, calls=[], pending;
+const notices=[];
 const agents=()=>[{space:"s",address:"frontend/t4",status:"idle"},{space:"other",address:"t9",status:"idle"}];
 const {ReviewNotes,anchor,relocate,recipientName}=vm.runInNewContext(source+"\n({ReviewNotes,anchor,relocate,recipientName})",{
-  agents,spaces:()=>[],relativePath:()=>"docs/test.md",hc:async args=>{calls.push(args);return {code:result,stderr:"busy"};}
+  notify:message=>notices.push(message),agents,spaces:()=>[],relativePath:()=>"docs/test.md",hc:async args=>{calls.push(args);return {code:result,stderr:"busy"};}
 });
 const text="앞😀\n~~~mermaid\nA-->B\n~~~\n뒤 😀 **선택**";
 const block=markdownBlocks(text).at(-1);
@@ -28,7 +29,10 @@ review.send("frontend/t4",cx);await pending;
 assert.equal(review.notes.length,1);
 assert.deepEqual(Array.from(calls[0]).slice(0,5),["send","--if","idle","--","frontend/t4"]);
 assert.match(calls[0][5],/Line 6\n> 선택/);
-result=0;review.send("frontend/t4",cx);await pending;assert.equal(review.notes.length,0);
+review.open=true;result=0;review.send("frontend/t4",cx);await pending;assert.equal(review.notes.length,0);
+assert.equal(review.open,false);
+assert.equal(notices.at(-1).timeout,2000);
+assert.equal(notices.at(-2).level,"error");
 const repeated=anchor("abc",0,3);assert.equal(relocate(repeated,"abc abc"),null);
 assert.equal(relocate(repeated,"removed"),null);
 console.log("PASS Markdown offsets, reanchoring, recipient scope, idle guard and send failure recovery");

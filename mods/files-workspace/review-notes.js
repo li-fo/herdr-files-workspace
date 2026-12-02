@@ -1,6 +1,6 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
-import { agents, spaces, theme, hc } from "herdr";
+import { agents, spaces, theme, hc, notify } from "herdr";
 import { relativePath } from "./paths.js";
 
 export function recipientName(agent) {
@@ -57,7 +57,7 @@ export default class ReviewNotes {
   send(address, cx, selection = this.notes) {
     if (this.sending || !selection.length || selection.some(n => n.start === null || !this.notes.includes(n))) return;
     const agent = this.targets().find(a => a.address === address && a.status === "idle");
-    if (!agent) { this.status = "Agent is no longer idle."; cx.notify(); return; }
+    if (!agent) { notify({title:"Agent is no longer idle.",level:"info",timeout:3000}); return; }
     const notes = [...selection].sort((a,b) => a.start-b.start);
     const path = relativePath(this.info.file,this.info.projectRoot || this.info.root,!this.info.on);
     const message = ["Markdown review: " + path, ...notes.map(n => "Line " + n.line + "\n" +
@@ -68,8 +68,9 @@ export default class ReviewNotes {
         const r = await hc(["send","--if","idle","--",address,message]);
         if (r.code !== 0) throw new Error(r.stderr || r.stdout || "Send failed");
         this.notes = this.notes.filter(n => !notes.includes(n));
-        this.status = "Sent to " + address;
-      } catch (e) { this.status = String(e.message || e); }
+        this.open = false;
+        notify({title:"Sent to " + recipientName(agent),level:"success",timeout:2000});
+      } catch (e) { notify({title:"Could not send review notes",body:String(e.message || e),level:"error",timeout:4500}); }
       finally { this.sending = false; if (!this.closed) cx.notify(); }
     });
   }
@@ -99,7 +100,7 @@ export default class ReviewNotes {
       const note = this.notes.find(n => n.id === this.draft.id);
       if (note) note.comment = comment;
     } else this.notes.push({...this.draft, id:++this.seq, comment});
-    this.draft = null; this.status = "";
+    this.draft = null;
   }
   layer(fontSize) {
     if (!this.menu && !this.draft) return null;
@@ -131,7 +132,7 @@ export default class ReviewNotes {
         card = card.child(div().px(8).text_color(t.muted).child("Send "+menu.sendNotes.length+" to"));
         if (!targets.length) card = card.child(div().px(8).child("No idle agent in this Space."));
         for (const a of targets) card = card.child(action(a.address, recipientName(a), cx=>{
-          this.menu = null; this.open = true; this.send(a.address,cx,menu.sendNotes); cx.notify();
+          this.menu = null; this.send(a.address,cx,menu.sendNotes); cx.notify();
         },true,"send",a.address));
       } else if (menu.pickNote) {
         for (const n of menu.notes) card = card.child(action(n.id,"L"+n.line,cx=>{
@@ -150,7 +151,7 @@ export default class ReviewNotes {
           const count = this.notes.length;
           card = card.child(action("send-all","Send ("+count+")",cx=>{
             if (this.notes.some(n=>n.start===null)) {
-              this.menu=null; this.open=true; this.status="Check source for unresolved notes before sending all.";
+              this.menu=null; this.open=true; notify({title:"Check unresolved notes before sending all.",level:"info",timeout:3500});
             } else menu.sendNotes=[...this.notes];
             cx.notify();
           },true,"send"));
@@ -165,10 +166,9 @@ export default class ReviewNotes {
     const t = theme();
     const button = (id,label,fn) => div().id("review-"+id).px(6).py(3).cursor_pointer()
       .hover(s => s.bg(t.hover)).on_mouse_down("left",(_e,cx) => { cx.stop_propagation(); fn(cx); cx.notify(); }).child(label);
-    const hasDetails = this.notes.length || this.status;
     let row = h_flex().items_center().gap(5)
       .child(button("list","Review notes ("+this.notes.length+")",()=>{ this.open=!this.open; }));
-    if (!this.open || !hasDetails) return row.h(28).flex_none().px(5).text_size(12);
+    if (!this.open) return row.h(28).flex_none().px(5).text_size(12);
     let panel = v_flex().flex_none().max_h(230).overflow_y_scrollbar().p(5).gap(4).text_size(12).child(row);
     for (const n of this.notes) panel = panel.child(h_flex().items_center().gap(5)
       .child(div().flex_1().child((n.start === null ? "Check source" : "L"+n.line)+" · "+n.quote+" — "+n.comment))
@@ -179,7 +179,6 @@ export default class ReviewNotes {
       for (const a of targets) panel = panel.child(button("send-"+a.address,
         this.sending ? "Sending…" : "Send "+this.notes.length+" to "+a.space_name+" / "+recipientName(a)+" ("+a.address+")",cx=>this.send(a.address,cx)));
     }
-    if (this.status) panel = panel.child(div().child(this.status));
     return panel;
   }
 }
