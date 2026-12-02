@@ -137,24 +137,29 @@ export default class ReviewNotes {
     if (!this.menu && !this.draft) return null;
     const t = theme(), editing = Boolean(this.draft);
     const dismiss = cx => { this.menu = null; this.draft = null; cx.notify(); };
+    const glyph = name => svg("mods/files-workspace/"+name+".svg").size(fontSize).flex_none().text_color(t.accent);
     const action = (id,label,fn, menuItem = false, icon, detail) => h_flex().items_center().gap(8).rounded(4).id("review-popup-"+id).px(8).py(5).cursor_pointer()
       .hover(s=>s.bg(t.hover))
       .when(menuItem, el => el.on_mouse_down("left",(_e,cx)=>{cx.stop_propagation();fn(cx);}))
       .when(!menuItem, el => el.on_click((_e,cx)=>{cx.stop_propagation();fn(cx);cx.notify();}))
-      .when(Boolean(icon), el=>el.child(svg("mods/files-workspace/"+icon+".svg").size(fontSize).flex_none().text_color(t.accent)))
-      .child(div().truncate().child(label))
+      .when(Boolean(icon), el=>el.child(glyph(icon)))
+      .when(Boolean(label),el=>el.child(div().truncate().child(label)))
       .when(Boolean(detail),el=>el.child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(detail)));
     let card = v_flex().id(editing ? "review-editor-card" : "review-menu-card").max_w_full().text_size(fontSize).text_color(t.foreground).gap(3).p(6)
       .bg(t.popover).border_1().border_color(t.border).rounded(6);
     if (editing) {
-      card = card.w(560).max_h_full().gap(8).p(12).child(div().child(this.draft.id ? "Edit Note" : "Add Note"))
+      const noteIcon = this.draft.id ? "pen" : "file-plus";
+      card = card.w(560).max_h_full().gap(8).p(12)
+        .child(h_flex().w_full().items_center().gap(8).child(glyph(noteIcon))
+          .child(div().flex_1().child(this.draft.id ? "Edit Note" : "Add Note"))
+          .child(action("close","",dismiss,false,"close")))
         .child(div().max_h(fontSize*4).overflow_y_scrollbar().text_color(t.muted).child(this.draft.quote))
         .child(div().id("review-comment-field").w_full().cursor_text()
           .on_click((_e,cx)=>{ cx.stop_propagation(); this.input.focus(); })
           .child(Textarea.new(this.input).w_full().h(Math.max(130,Math.min(240,fontSize*10))).px(10).py(6).text_size(fontSize).rounded(4).bg(t.raised)))
-        .child(h_flex().w_full().justify_end().gap(6).child(action("save",this.draft.id ? "Save changes" : "Add note",()=>this.finishEdit()))
+        .child(h_flex().w_full().justify_end().gap(6).child(action("save",this.draft.id ? "Save changes" : "Add note",()=>this.finishEdit(),false,noteIcon))
           .when(!this.sending && this.draft.start !== null, el=>el.child(action("send-draft","Send…",()=>this.finishEdit(true),false,"send")))
-          .child(action("cancel","Cancel",dismiss)));
+          .child(action("cancel","Cancel",dismiss,false,"close")));
     } else {
       card = card.w(260);
       if (this.menu.x != null) card = card.absolute().left(this.menu.x).top(this.menu.y);
