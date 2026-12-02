@@ -10,6 +10,21 @@ export function recipientName(agent) {
     ? agent.title.trim() : agent.program?.name || agent.app || agent.space_name || "Agent";
 }
 
+function readyForReview(agent) {
+  return agent.status === "idle" || agent.status === "done";
+}
+
+function refusedCompletedTurn(result, address) {
+  for (const output of [result.stderr, result.stdout]) {
+    try {
+      const { error } = JSON.parse(output);
+      if (error?.kind === "status_mismatch" && error.hint === "nothing was typed" &&
+          error.message === address.split("/").pop() + " is done, not idle") return true;
+    } catch { /* Other diagnostics cannot establish that nothing was typed. */ }
+  }
+  return false;
+}
+
 export function anchor(text, start, end) {
   return { quote: text.slice(start, end), start, before: text.slice(Math.max(0,start-32),start),
     after: text.slice(end,end+32), line: text.slice(0,start).split("\n").length };
@@ -56,7 +71,7 @@ export default class ReviewNotes {
   }
   send(address, cx, selection = this.notes) {
     if (this.sending || !selection.length || selection.some(n => n.start === null || !this.notes.includes(n))) return;
-    const agent = this.targets().find(a => a.address === address && a.status === "idle");
+    const agent = this.targets().find(a => a.address === address && readyForReview(a));
     if (!agent) { notify({title:"Agent is no longer idle.",level:"info",timeout:3000}); return; }
     const notes = [...selection].sort((a,b) => a.start-b.start);
     const path = relativePath(this.info.file,this.info.projectRoot || this.info.root,!this.info.on);
@@ -65,7 +80,11 @@ export default class ReviewNotes {
     this.sending = true; cx.notify();
     cx.spawn(async cx => {
       try {
-        const r = await hc(["send","--json","--if","idle","--",address,message]);
+        let r = await hc(["send","--json","--if","idle","--",address,message]);
+        if (r.code !== 0 && refusedCompletedTurn(r, address) &&
+            this.targets().some(a => a.address === address && readyForReview(a))) {
+          r = await hc(["send","--json","--",address,message]);
+        }
         if (r.code !== 0) throw new Error(r.stderr || r.stdout || "Send failed");
         let receipt;
         try { receipt = JSON.parse(r.stdout); } catch { /* Older cores may omit the receipt. */ }
@@ -133,7 +152,7 @@ export default class ReviewNotes {
     } else {
       card = card.absolute().left(this.menu.x).top(this.menu.y).w(260);
       const menu = this.menu;
-      const targets = menu.sendNotes ? this.targets().filter(a=>a.status === "idle") : [];
+      const targets = menu.sendNotes ? this.targets().filter(readyForReview) : [];
       if (menu.notes.length > 3 || targets.length > 3 || fontSize > 24) card = card.h(180).overflow_y_scrollbar();
       if (menu.sendNotes) {
         card = card.child(div().px(8).text_color(t.muted).child("Send "+menu.sendNotes.length+" to"));
@@ -181,7 +200,7 @@ export default class ReviewNotes {
       .child(div().flex_1().child((n.start === null ? "Check source" : "L"+n.line)+" · "+n.quote+" — "+n.comment))
       .child(button("remove-"+n.id,"Remove",()=>{if (!this.sending) this.notes=this.notes.filter(item=>item!==n);})));
     if (this.notes.length && !this.notes.some(n=>n.start===null)) {
-      const targets=this.targets().filter(a=>a.status==="idle");
+      const targets=this.targets().filter(readyForReview);
       if (!targets.length) panel = panel.child(div().child("No idle agent in this Space."));
       for (const a of targets) panel = panel.child(button("send-"+a.address,
         this.sending ? "Sending…" : "Send "+this.notes.length+" to "+a.space_name+" / "+recipientName(a)+" ("+a.address+")",cx=>this.send(a.address,cx)));

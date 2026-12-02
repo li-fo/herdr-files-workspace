@@ -4,10 +4,11 @@ import vm from "node:vm";
 import { markdownBlocks } from "../mods/files-workspace/markdown-blocks.js";
 const source=fs.readFileSync("mods/files-workspace/review-notes.js","utf8").replace(/^import .*;$/gm,"").replaceAll("export function","function").replace("export default class","class");
 let result=1, started=true, calls=[], pending;
+let firstRefusal;
 const notices=[];
 const agents=()=>[{space:"s",address:"frontend/t4",status:"idle"},{space:"other",address:"t9",status:"idle"}];
 const {ReviewNotes,anchor,relocate,recipientName}=vm.runInNewContext(source+"\n({ReviewNotes,anchor,relocate,recipientName})",{
-  notify:message=>notices.push(message),agents,spaces:()=>[],relativePath:()=>"docs/test.md",hc:async args=>{calls.push(args);return {code:result,stderr:"busy",stdout:JSON.stringify({started})};}
+  notify:message=>notices.push(message),agents,spaces:()=>[],relativePath:()=>"docs/test.md",hc:async args=>{calls.push(args);if(firstRefusal){const stderr=firstRefusal;firstRefusal=null;return {code:1,stderr};}return {code:result,stderr:"busy",stdout:JSON.stringify({started})};}
 });
 const text="앞😀\n~~~mermaid\nA-->B\n~~~\n뒤 😀 **선택**";
 const block=markdownBlocks(text).at(-1);
@@ -34,7 +35,13 @@ for (const value of [false,null]) {
   started=value;const before=calls.length;review.send("frontend/t4",cx);await pending;
   assert.equal(calls.length,before+1);assert.equal(review.notes.length,1);assert.equal(notices.at(-1).level,"info");
 }
+firstRefusal=JSON.stringify({error:{kind:"status_mismatch",hint:"nothing was typed",message:"t4 is working, not idle"}});
+const beforeBusy=calls.length;
+review.send("frontend/t4",cx);await pending;
+assert.equal(calls.length,beforeBusy+1);assert.equal(review.notes.length,1);
+firstRefusal=JSON.stringify({error:{kind:"status_mismatch",hint:"nothing was typed",message:"t4 is done, not idle"}});
 started=true;review.open=true;review.send("frontend/t4",cx);await pending;assert.equal(review.notes.length,0);
+assert.deepEqual(Array.from(calls.at(-1)).slice(0,-1),["send","--json","--","frontend/t4"]);
 assert.equal(review.open,false);
 assert.equal(notices.at(-1).timeout,2000);
 assert(notices.some(n=>n.level==="error"));
