@@ -65,8 +65,15 @@ export default class ReviewNotes {
     this.sending = true; cx.notify();
     cx.spawn(async cx => {
       try {
-        const r = await hc(["send","--if","idle","--",address,message]);
+        const r = await hc(["send","--json","--if","idle","--",address,message]);
         if (r.code !== 0) throw new Error(r.stderr || r.stdout || "Send failed");
+        let receipt;
+        try { receipt = JSON.parse(r.stdout); } catch { /* Older cores may omit the receipt. */ }
+        if (receipt?.started !== true) {
+          notify({title:"Submission not confirmed · " + recipientName(agent),
+            body:"Check the agent input before sending again. If the review is still there, press Enter.",level:"info",timeout:5500});
+          return;
+        }
         this.notes = this.notes.filter(n => !notes.includes(n));
         this.open = false;
         notify({title:"Sent to " + recipientName(agent),level:"success",timeout:2000});

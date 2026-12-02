@@ -3,11 +3,11 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { markdownBlocks } from "../mods/files-workspace/markdown-blocks.js";
 const source=fs.readFileSync("mods/files-workspace/review-notes.js","utf8").replace(/^import .*;$/gm,"").replaceAll("export function","function").replace("export default class","class");
-let result=1, calls=[], pending;
+let result=1, started=true, calls=[], pending;
 const notices=[];
 const agents=()=>[{space:"s",address:"frontend/t4",status:"idle"},{space:"other",address:"t9",status:"idle"}];
 const {ReviewNotes,anchor,relocate,recipientName}=vm.runInNewContext(source+"\n({ReviewNotes,anchor,relocate,recipientName})",{
-  notify:message=>notices.push(message),agents,spaces:()=>[],relativePath:()=>"docs/test.md",hc:async args=>{calls.push(args);return {code:result,stderr:"busy"};}
+  notify:message=>notices.push(message),agents,spaces:()=>[],relativePath:()=>"docs/test.md",hc:async args=>{calls.push(args);return {code:result,stderr:"busy",stdout:JSON.stringify({started})};}
 });
 const text="앞😀\n~~~mermaid\nA-->B\n~~~\n뒤 😀 **선택**";
 const block=markdownBlocks(text).at(-1);
@@ -27,12 +27,17 @@ assert.equal(review.notes[0].line,6);
 review.send("t9",cx);assert.equal(calls.length,0);
 review.send("frontend/t4",cx);await pending;
 assert.equal(review.notes.length,1);
-assert.deepEqual(Array.from(calls[0]).slice(0,5),["send","--if","idle","--","frontend/t4"]);
-assert.match(calls[0][5],/Line 6\n> 선택/);
-review.open=true;result=0;review.send("frontend/t4",cx);await pending;assert.equal(review.notes.length,0);
+assert.deepEqual(Array.from(calls[0]).slice(0,6),["send","--json","--if","idle","--","frontend/t4"]);
+assert.match(calls[0][6],/Line 6\n> 선택/);
+result=0;
+for (const value of [false,null]) {
+  started=value;const before=calls.length;review.send("frontend/t4",cx);await pending;
+  assert.equal(calls.length,before+1);assert.equal(review.notes.length,1);assert.equal(notices.at(-1).level,"info");
+}
+started=true;review.open=true;review.send("frontend/t4",cx);await pending;assert.equal(review.notes.length,0);
 assert.equal(review.open,false);
 assert.equal(notices.at(-1).timeout,2000);
-assert.equal(notices.at(-2).level,"error");
+assert(notices.some(n=>n.level==="error"));
 const repeated=anchor("abc",0,3);assert.equal(relocate(repeated,"abc abc"),null);
 assert.equal(relocate(repeated,"removed"),null);
 console.log("PASS Markdown offsets, reanchoring, recipient scope, idle guard and send failure recovery");
@@ -55,15 +60,15 @@ console.log("PASS context note candidates and popup add/edit");
 const kept=review.notes[0], single=review.notes[1];
 review.send("frontend/t4",cx,[single]);await pending;
 assert.equal(review.notes.length,1);assert.equal(review.notes[0],kept);
-assert.match(calls.at(-1)[5],/Comment: new/);assert.doesNotMatch(calls.at(-1)[5],/Comment: updated/);
+assert.match(calls.at(-1)[6],/Comment: new/);assert.doesNotMatch(calls.at(-1)[6],/Comment: updated/);
 console.log("PASS context Send submits only the chosen note");
 review.beginEdit(kept,popupCx);
 review.input.set_value("첫 번째 줄\n두 번째 줄");review.finishEdit();
 assert.equal(kept.comment,"첫 번째 줄\n두 번째 줄");
 review.beginEdit(anchor(text,0,1),popupCx);review.input.set_value("another");review.finishEdit();
 review.send("frontend/t4",cx,[...review.notes]);await pending;
-assert.match(calls.at(-1)[5],/첫 번째 줄\n두 번째 줄/);
-assert.match(calls.at(-1)[5],/Comment: another/);
+assert.match(calls.at(-1)[6],/첫 번째 줄\n두 번째 줄/);
+assert.match(calls.at(-1)[6],/Comment: another/);
 assert.equal(review.notes.length,0);
 console.log("PASS multiline comment and document-wide batch send");
 
