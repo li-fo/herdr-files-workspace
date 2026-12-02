@@ -5,7 +5,7 @@ import { markdownBlocks } from "../mods/files-workspace/markdown-blocks.js";
 const source=fs.readFileSync("mods/files-workspace/review-notes.js","utf8").replace(/^import .*;$/gm,"").replaceAll("export function","function").replace("export default class","class");
 let result=1, calls=[], pending;
 const agents=()=>[{space:"s",address:"frontend/t4",status:"idle"},{space:"other",address:"t9",status:"idle"}];
-const {ReviewNotes,anchor,relocate}=vm.runInNewContext(source+"\n({ReviewNotes,anchor,relocate})",{
+const {ReviewNotes,anchor,relocate,recipientName}=vm.runInNewContext(source+"\n({ReviewNotes,anchor,relocate,recipientName})",{
   agents,spaces:()=>[],relativePath:()=>"docs/test.md",hc:async args=>{calls.push(args);return {code:result,stderr:"busy"};}
 });
 const text="앞😀\n~~~mermaid\nA-->B\n~~~\n뒤 😀 **선택**";
@@ -62,3 +62,8 @@ assert.match(calls.at(-1)[5],/첫 번째 줄\n두 번째 줄/);
 assert.match(calls.at(-1)[5],/Comment: another/);
 assert.equal(review.notes.length,0);
 console.log("PASS multiline comment and document-wide batch send");
+
+const recipient={address:"t12",tab_name:"1",title:"Codex",program:{name:"Codex"}};
+assert.equal(recipientName(recipient),"Codex");
+assert.equal(recipientName({...recipient,tab_name:"API review"}),"API review");
+assert.equal(recipientName({...recipient,title:"1"}),"Codex");

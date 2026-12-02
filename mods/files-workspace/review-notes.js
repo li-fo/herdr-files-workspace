@@ -3,6 +3,13 @@ import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
 import { agents, spaces, theme, hc } from "herdr";
 import { relativePath } from "./paths.js";
 
+export function recipientName(agent) {
+  const tab = agent.tab_name?.trim();
+  if (tab && !/^\d+$/.test(tab) && tab !== agent.address) return tab;
+  return agent.title?.trim() && !/^\d+$/.test(agent.title.trim()) && agent.title.trim() !== agent.address
+    ? agent.title.trim() : agent.program?.name || agent.app || agent.space_name || "Agent";
+}
+
 export function anchor(text, start, end) {
   return { quote: text.slice(start, end), start, before: text.slice(Math.max(0,start-32),start),
     after: text.slice(end,end+32), line: text.slice(0,start).split("\n").length };
@@ -123,7 +130,7 @@ export default class ReviewNotes {
       if (menu.sendNotes) {
         card = card.child(div().px(8).text_color(t.muted).child("Send "+menu.sendNotes.length+" to"));
         if (!targets.length) card = card.child(div().px(8).child("No idle agent in this Space."));
-        for (const a of targets) card = card.child(action(a.address, a.tab_name || a.address, cx=>{
+        for (const a of targets) card = card.child(action(a.address, recipientName(a), cx=>{
           this.menu = null; this.open = true; this.send(a.address,cx,menu.sendNotes); cx.notify();
         },true,"send",a.address));
       } else if (menu.pickNote) {
@@ -170,7 +177,7 @@ export default class ReviewNotes {
       const targets=this.targets().filter(a=>a.status==="idle");
       if (!targets.length) panel = panel.child(div().child("No idle agent in this Space."));
       for (const a of targets) panel = panel.child(button("send-"+a.address,
-        this.sending ? "Sending…" : "Send "+this.notes.length+" to "+a.space_name+" / "+a.tab_name+" ("+a.address+")",cx=>this.send(a.address,cx)));
+        this.sending ? "Sending…" : "Send "+this.notes.length+" to "+a.space_name+" / "+recipientName(a)+" ("+a.address+")",cx=>this.send(a.address,cx)));
     }
     if (this.status) panel = panel.child(div().child(this.status));
     return panel;
