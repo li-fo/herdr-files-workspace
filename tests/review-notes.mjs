@@ -65,7 +65,7 @@ review.input={set_value(value){this.text=value;},value(){return this.text;},focu
 const focusTasks=[];const popupCx={notify(){},timer:{after(_delay,fn){focusTasks.push(fn);}}};
 review.beginEdit(selectedNote,popupCx);assert.equal(focusTasks.length,1);focusTasks.shift()();assert.equal(review.input.value(),"original");
 review.input.set_value("updated");review.finishEdit();
-assert.equal(review.notes.length,1);assert.equal(selectedNote.comment,"updated");
+assert.equal(review.notes.length,1);assert.equal(review.notes[0].comment,"updated");
 review.beginEdit(anchor(text,0,1),popupCx);review.input.set_value(" ");review.finishEdit(true);assert.ok(review.draft);assert.equal(review.menu,null);
 review.input.set_value("new");review.finishEdit(true);assert.equal(review.menu.sendNotes.length,1);assert.equal(review.menu.sendNotes[0],review.notes[1]);
 assert.equal(review.notes.length,2);
@@ -77,7 +77,7 @@ assert.match(calls.at(-1)[6],/Comment: new/);assert.doesNotMatch(calls.at(-1)[6]
 console.log("PASS context Send submits only the chosen note");
 review.beginEdit(kept,popupCx);
 review.input.set_value("첫 번째 줄\n두 번째 줄");review.finishEdit();
-assert.equal(kept.comment,"첫 번째 줄\n두 번째 줄");
+assert.equal(review.notes[0].comment,"첫 번째 줄\n두 번째 줄");
 review.beginEdit(anchor(text,0,1),popupCx);review.input.set_value("another");review.finishEdit();
 review.send("frontend/t4",cx,[...review.notes]);await pending;
 assert.match(calls.at(-1)[6],/첫 번째 줄\n두 번째 줄/);
@@ -89,3 +89,19 @@ const recipient={address:"t12",tab_name:"1",title:"Codex",program:{name:"Codex"}
 assert.equal(recipientName(recipient),"Codex");
 assert.equal(recipientName({...recipient,tab_name:"API review"}),"API review");
 assert.equal(recipientName({...recipient,title:"1"}),"Codex");
+
+// Keep edits made while a send is pending, and let a second draft open.
+review.beginEdit(anchor(text,0,1),popupCx);
+review.input.set_value("first version");review.finishEdit();
+const outgoing=review.notes[0];
+let release;
+const delayedCx={notify(){},spawn(f){release=()=>f(delayedCx);}};
+review.send("frontend/t4",delayedCx);
+assert.equal(review.sending,"frontend/t4");
+review.beginEdit(outgoing,popupCx);
+review.input.set_value("updated during send");review.finishEdit();
+review.beginEdit(anchor(text,1,3),popupCx);
+await release();
+assert.equal(review.notes[0].comment,"updated during send");
+assert.ok(review.draft);
+console.log("PASS drafting and editing notes during delivery");

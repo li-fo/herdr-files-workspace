@@ -87,7 +87,7 @@ export default class ReviewNotes {
       ? exec("hc", args, {timeout:120000})
       : hc(args);
     this.sendIssue = null;
-    this.sending = true; cx.notify();
+    this.sending = address; cx.notify();
     cx.spawn(async cx => {
       try {
         let r = await submit(["send","--json","--if","idle","--",address,message]);
@@ -103,6 +103,9 @@ export default class ReviewNotes {
           notify({title:"Submission not confirmed · " + recipientName(agent),
             body:"Check the agent input before sending again. If the review is still there, press Enter.",level:"info",timeout:5500});
           return;
+        }
+        if (this.draft && notes.some(n => n.id === this.draft.id && this.notes.includes(n))) {
+          delete this.draft.id;
         }
         this.notes = this.notes.filter(n => !notes.includes(n));
         this.open = false;
@@ -139,7 +142,11 @@ export default class ReviewNotes {
     let note;
     if (this.draft.id) {
       note = this.notes.find(n => n.id === this.draft.id);
-      if (note) note.comment = comment;
+      if (note && note.comment !== comment) {
+        const updated = {...note, comment};
+        this.notes = this.notes.map(n => n === note ? updated : n);
+        note = updated;
+      }
     } else {
       note = {...this.draft, id:++this.seq, comment};
       this.notes.push(note);
@@ -194,12 +201,12 @@ export default class ReviewNotes {
         if (menu.selected) card = card.child(action("add","Add Note",cx=>this.beginEdit(menu.selected,cx),true,"file-plus"));
         for (const n of menu.notes) card = card.child(action(n.id,"Edit Note",cx=>this.beginEdit(n,cx),true,"pen",
           menu.notes.length > 1 ? "L"+n.line+" · "+n.quote : ""));
-        if (menu.notes.length) card = card.child(div().h(1).bg(t.border)).child(action("send","Send",cx=>{
+        if (!this.sending && menu.notes.length) card = card.child(div().h(1).bg(t.border)).child(action("send","Send",cx=>{
           if (menu.notes.length === 1) menu.sendNotes = [menu.notes[0]];
           else menu.pickNote = true;
           cx.notify();
         },true,"send"));
-        if (menu.notes.length && this.notes.length > 1) {
+        if (!this.sending && menu.notes.length && this.notes.length > 1) {
           const count = this.notes.length;
           card = card.child(action("send-all","Send ("+count+")",cx=>{
             if (this.notes.some(n=>n.start===null)) {
@@ -220,13 +227,14 @@ export default class ReviewNotes {
       .hover(s => s.bg(t.hover)).on_mouse_down("left",(_e,cx) => { cx.stop_propagation(); fn(cx); cx.notify(); }).child(label);
     let row = h_flex().items_center().gap(5)
       .child(button("list","Review notes ("+this.notes.length+")",()=>{ this.open=!this.open; }));
+    if (this.sending) row = row.child(div().child("Sending to " + this.sending + "…"));
     if (this.sendIssue) row = row.child(div().min_w(0).truncate().child(this.sendIssue));
     if (!this.open) return row.h(28).flex_none().px(5).text_size(12);
     let panel = v_flex().flex_none().max_h(230).overflow_y_scrollbar().p(5).gap(4).text_size(12).child(row);
     for (const n of this.notes) panel = panel.child(h_flex().items_center().gap(5)
       .child(div().flex_1().child((n.start === null ? "Check source" : "L"+n.line)+" · "+n.quote+" — "+n.comment))
       .child(button("remove-"+n.id,"Remove",()=>{if (!this.sending) this.notes=this.notes.filter(item=>item!==n);})));
-    if (this.notes.length && !this.notes.some(n=>n.start===null)) {
+    if (!this.sending && this.notes.length && !this.notes.some(n=>n.start===null)) {
       const targets=this.targets().filter(readyForReview);
       if (!targets.length) panel = panel.child(div().child("No idle agent in this Space."));
       for (const a of targets) panel = panel.child(button("send-"+a.address,

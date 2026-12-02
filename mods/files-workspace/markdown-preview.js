@@ -47,7 +47,7 @@ export default class MarkdownPreview {
     return v_flex().id("review-preview").relative().flex_1().min_h(0)
       .on_mouse_down("right",(e,cx)=>{
         const menu = this.pendingMenu; this.pendingMenu = null;
-        if (!menu || review.draft || review.sending || (!menu.selected && !menu.notes.length)) return;
+        if (!menu || review.draft || (!menu.selected && !menu.notes.length)) return;
         const zoom = settings().zoom || 1;
         const point = e.local_position || {x:0,y:0};
         const x = point.x / zoom, y = point.y / zoom;
