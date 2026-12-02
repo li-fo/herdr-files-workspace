@@ -61,7 +61,8 @@ const focusTasks=[];const popupCx={notify(){},timer:{after(_delay,fn){focusTasks
 review.beginEdit(selectedNote,popupCx);assert.equal(focusTasks.length,1);focusTasks.shift()();assert.equal(review.input.value(),"original");
 review.input.set_value("updated");review.finishEdit();
 assert.equal(review.notes.length,1);assert.equal(selectedNote.comment,"updated");
-review.beginEdit(anchor(text,0,1),popupCx);review.input.set_value("new");review.finishEdit();
+review.beginEdit(anchor(text,0,1),popupCx);review.input.set_value(" ");review.finishEdit(true);assert.ok(review.draft);assert.equal(review.menu,null);
+review.input.set_value("new");review.finishEdit(true);assert.equal(review.menu.sendNotes.length,1);assert.equal(review.menu.sendNotes[0],review.notes[1]);
 assert.equal(review.notes.length,2);
 console.log("PASS context note candidates and popup add/edit");
 const kept=review.notes[0], single=review.notes[1];

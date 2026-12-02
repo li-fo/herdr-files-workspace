@@ -119,13 +119,18 @@ export default class ReviewNotes {
     cx.notify();
     cx.timer.after(0, () => { if (!this.closed && this.draft === draft) this.input.focus(); });
   }
-  finishEdit() {
+  finishEdit(selectRecipient = false) {
     const comment = this.input.value().trim();
     if (!comment) return;
+    let note;
     if (this.draft.id) {
-      const note = this.notes.find(n => n.id === this.draft.id);
+      note = this.notes.find(n => n.id === this.draft.id);
       if (note) note.comment = comment;
-    } else this.notes.push({...this.draft, id:++this.seq, comment});
+    } else {
+      note = {...this.draft, id:++this.seq, comment};
+      this.notes.push(note);
+    }
+    if (selectRecipient && note) this.menu = {notes:[note], sendNotes:[note]};
     this.draft = null;
   }
   layer(fontSize) {
@@ -148,9 +153,11 @@ export default class ReviewNotes {
           .on_click((_e,cx)=>{ cx.stop_propagation(); this.input.focus(); })
           .child(Textarea.new(this.input).w_full().h(Math.max(130,Math.min(240,fontSize*10))).px(10).py(6).text_size(fontSize).rounded(4).bg(t.raised)))
         .child(h_flex().w_full().justify_end().gap(6).child(action("save",this.draft.id ? "Save changes" : "Add note",()=>this.finishEdit()))
+          .when(!this.sending && this.draft.start !== null, el=>el.child(action("send-draft","Send…",()=>this.finishEdit(true),false,"send")))
           .child(action("cancel","Cancel",dismiss)));
     } else {
-      card = card.absolute().left(this.menu.x).top(this.menu.y).w(260);
+      card = card.w(260);
+      if (this.menu.x != null) card = card.absolute().left(this.menu.x).top(this.menu.y);
       const menu = this.menu;
       const targets = menu.sendNotes ? this.targets().filter(readyForReview) : [];
       if (menu.notes.length > 3 || targets.length > 3 || fontSize > 24) card = card.h(180).overflow_y_scrollbar();
