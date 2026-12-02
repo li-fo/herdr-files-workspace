@@ -250,7 +250,7 @@ export default class Files extends View {
     if (props()?.menu || props()?.confirm || props()?.moveConflict || props()?.dropChoice) { this.at = 0; this.handle = cx.focus_handle(); this.handle.focus(); return; }
     // Which panel a menu choice is for: the one that opened the menu.
     this.me = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-    this.transfers = new TransferQueue(T, cx => this.refresh(cx));
+    this.transfers = new TransferQueue(T, cx => this.refresh(cx), conflict => this.askUploadConflict(conflict));
     // ⌘V pastes into the selected row's folder: the panel takes the keyboard when clicked.
     this.keys = cx.focus_handle();
     if (props()?.viewer) {
@@ -601,6 +601,10 @@ export default class Files extends View {
     setShared(REQUEST, null);
     if (req.action === "reload") return this.toolbar("reload", cx);
     if (req.action === "open-right") return this.openRight(req, cx);
+    if (req.action === "move-choice" && req.operation === "upload") {
+      if (this.uploadPrompt?.token === req.token) this.uploadPrompt.resolve(req);
+      return;
+    }
     if (req.action === "move-choice") { this.resolveMove(req, cx); return; }
     if (req.action === "drop-choice") {
       if (["move","copy"].includes(req.operation)) this.moveItems(req,req.destination,cx);
@@ -768,6 +772,17 @@ export default class Files extends View {
     } finally { endMove(job.token); this.moveJob = null; }
   }
 
+  async askUploadConflict(conflict) {
+    if (this.closed) return {choice:"cancel"};
+    try {
+      return await new Promise(resolve => {
+        this.uploadPrompt = {token:conflict.token, resolve};
+        openOverlay({mod:"files-workspace",kind:"dialog",width:560,height:330,
+          props:{moveConflict:{...conflict,operation:"upload",from:this.me}}});
+      });
+    } finally { this.uploadPrompt = null; }
+  }
+
   conflictChoice(choice, all = false) {
     const conflict = props().moveConflict;
     this.conflictAnswered = true;
@@ -786,7 +801,7 @@ export default class Files extends View {
       .child(div().child(c.directory ? "Overwrite replaces the entire destination folder, including its contents. Folders are not merged." : "Overwrite replaces the existing item. Folders are replaced in full, not merged. Auto rename keeps both items."))
       .child(div().id("move-apply-all").cursor_pointer().py(6)
         .on_click((_e,cx)=>{this.conflictAll=!this.conflictAll;cx.notify();})
-        .child((this.conflictAll ? "[x] " : "[ ] ") + `Apply to all remaining conflicts in this ${c.operation === "copy" ? "copy" : "move"}`))
+        .child((this.conflictAll ? "[x] " : "[ ] ") + `Apply to all remaining conflicts in this ${c.operation}`))
       .child(h_flex().flex_1().items_end().gap(8)
         .child(button("overwrite","Overwrite")).child(button("rename","Auto rename"))
         .child(button("skip","Skip")).child(button("cancel","Cancel")));
@@ -1079,6 +1094,7 @@ export default class Files extends View {
 
   close() {
     this.stopWatch();
+    this.uploadPrompt?.resolve({choice:"cancel"});
     if (props()?.moveConflict && !this.conflictAnswered) this.conflictChoice("cancel");
     this.closed = true;
     if (this.moveJob && !this.batchBusy) this.finishMove(null, {}, true); this.document?.close(); if (this.img) exec("rm", ["-rf", parentOf(this.img.abs)]).catch(() => {}); }

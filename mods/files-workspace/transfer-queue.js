@@ -1,10 +1,12 @@
 import { readTextFile, appHome, home, notify } from "herdr";
 import { exec, isWindows } from "./windows.js";
 import { downloadDirectory, chooseDownloadDirectory } from "./download-settings.js";
-import { sshTarget, startDownload, startUpload, placeUpload } from "./file-operations.js";
+import { sshTarget, startDownload, startUpload } from "./file-operations.js";
+
+import { moveFiles } from "./file-move.js";
 
 export default class TransferQueue {
-  constructor(strings, refresh) { this.strings = strings; this.refresh = refresh; this.jobs = []; }
+  constructor(strings, refresh, askConflict) { this.askConflict = askConflict; this.strings = strings; this.refresh = refresh; this.jobs = []; }
   async download(path, name, dir, on, choose = false) {
     // Cancel before resolving a remote or starting a worker. Herdr persists the selection.
     const selected = choose ? await chooseDownloadDirectory(this.strings().chooseDownload) : downloadDirectory();
@@ -18,10 +20,18 @@ export default class TransferQueue {
     this.jobs.push({ kind: "download", status, name, destination });
   }
 
-  // Local files into dir on the shown folder's machine: into a temporary folder there
-  // first, then into place under free names (PLACE), so nothing is overwritten.
   async upload(files, dir, on) {
     if (isWindows()) files = files.map(p => p.replaceAll("\\", "/"));
+    files = files.map(path => path.replace(/\/+$/, ""));
+    const names = files.map(path => path.split("/").pop().toLowerCase());
+    const batch = {policy:null, cancelled:false};
+    // Separate staging areas keep equally named inputs from replacing one another in transit.
+    if (new Set(names).size !== names.length) {
+      for (const file of files) await this.stage([file], dir, on, batch);
+    } else if (files.length) await this.stage(files, dir, on, batch);
+  }
+
+  async stage(files, dir, on, batch) {
     const mk = await exec("mktemp", ["-d", `${dir}/.herdr-upload.XXXXXX`], { on });
     if (mk.code !== 0) throw new Error((mk.stderr || `exit ${mk.code}`).trim());
     const tmp = mk.stdout.trim();
@@ -33,7 +43,7 @@ export default class TransferQueue {
       throw new Error((r.stderr || `exit ${r.code}`).trim());
     }
     const name = files.length === 1 ? files[0].split("/").pop() : this.strings().items(files.length);
-    this.jobs.push({ kind: "upload", status, name, tmp, dir, on });
+    this.jobs.push({ kind: "upload", status, name, tmp, dir, on, files, batch });
   }
 
   // Finished transfers write their exit code to the status file.
@@ -59,11 +69,24 @@ export default class TransferQueue {
           let placed = false;
           try {
             if (!ok) throw new Error(fail);
-            const r = await placeUpload(job.tmp, job.dir, job.on);
-            if (r.code !== 0) throw new Error((r.stderr || `exit ${r.code}`).trim());
+            const names = [];
+            for (const file of job.files) {
+              if (job.batch.cancelled) break;
+              const name = file.split("/").pop();
+              const item = {src:job.tmp + "/" + name, dest:job.dir + "/" + name, policy:job.batch.policy};
+              for (;;) {
+                const result = await moveFiles([item], job.on);
+                if (result.error) throw new Error(result.error);
+                if (result.completed.length) names.push(result.completed[0].dest.split(/[\\/]/).pop());
+                if (!result.conflict) break;
+                const answer = await this.askConflict({...result.conflict,src:file,token:job.status});
+                if (answer.choice === "cancel") { job.batch.cancelled = true; break; }
+                item.policy = answer.choice;
+                if (answer.all) job.batch.policy = answer.choice;
+              }
+            }
             placed = true;
-            const names = r.stdout.trim().split("\n").filter(Boolean);
-            notify({ title: this.strings().uploaded(names.length === 1 ? names[0] : this.strings().items(names.length)),
+            if (names.length) notify({ title: this.strings().uploaded(names.length === 1 ? names[0] : this.strings().items(names.length)),
               body: job.on ? `${job.on}:${job.dir}` : job.dir.replace(home(), "~"), level: "success", timeout: 6000 });
           } catch (e) {
             notify({ title: this.strings().uploadFailed(job.name), body: String(e.message ?? e) + (ok ? `\nStaged files kept at ${job.tmp}` : ""), level: "error" });

@@ -57,3 +57,31 @@ values.clear();
 await panel.download('C:/source/a.txt','a.txt',false,null);
 assert.equal(transfers.at(-1)[1][1],''); // Windows resolves its real Downloads known folder.
 console.log('PASS menu labels, picker cancellation, remembered path across panel loads, quick download, remote routing and in-flight destination snapshot');
+
+// A completed upload asks before replacing anything and carries the selected policy
+// only to the rest of that batch. Duplicate input names get independent staging.
+let staging = 0;
+context.exec = async command => ({code:0,stdout:command === 'mktemp' ? '/target/.herdr-upload.' + ++staging : ''});
+context.readTextFile = async () => '0';
+context.notify = message => assert.notEqual(message.level,'error',message.body);
+const policies = [], prompts = [];
+context.moveFiles = async ([item]) => {
+  policies.push(item.policy);
+  return item.policy ? {completed:[item]} : {completed:[],conflict:{src:item.src,dest:item.dest}};
+};
+const uploads = new TransferQueue(()=>STRINGS.en,()=>{},async conflict=>{
+  prompts.push(conflict);
+  return {choice:'rename',all:true};
+});
+await uploads.upload(['/a/note.md','/b/note.md'],'/target','server');
+assert.equal(uploads.jobs.length,2);
+assert.notEqual(uploads.jobs[0].tmp,uploads.jobs[1].tmp);
+let polling;
+const cx = {notify(){},spawn(fn){polling=fn(cx);}};
+uploads.poll(cx);
+await polling;
+assert.deepEqual(policies,[null,'rename','rename']);
+assert.equal(prompts.length,1);
+assert.equal(prompts[0].dest,'/target/note.md');
+assert.equal(prompts[0].src,'/a/note.md');
+console.log('PASS upload conflict prompt, independent staging and batch rename policy');
