@@ -1,13 +1,31 @@
 import ReviewNotes from "./review-notes.js";
 import { div } from "gpui-kit";
 import { v_flex, TextView } from "gpui-base";
-import { theme, settings } from "herdr";
+import { theme, settings, notify } from "herdr";
 import { diagramView } from "./diagram-view.js";
 import { PreviewSession } from "./preview-session.js";
 import { renderDiagramFiles } from "./preview-files.js";
 
+import { openFile } from "./file-tabs.js";
+import { markdownFilePath } from "./paths.js";
+
 export default class MarkdownPreview {
-  constructor(info) { this.review = new ReviewNotes(info); this.session = new PreviewSession(renderDiagramFiles); }
+  constructor(info) { this.info = info; this.review = new ReviewNotes(info); this.session = new PreviewSession(renderDiagramFiles); }
+  openLink(href, cx) {
+    if (/^(?:https?:|mailto:)/i.test(href) || href.startsWith("//")) {
+      cx.open_url(href.startsWith("//") ? "https:" + href : href);
+      return;
+    }
+    if (/^[a-z][a-z\d+.-]*:/i.test(href) && !/^[a-z]:[\\/]/i.test(href)) return;
+    cx.spawn(async () => {
+      try {
+        const file = markdownFilePath(this.info.file, href);
+        if (file) await openFile({...this.info, file, preview:true});
+      } catch (error) {
+        notify({title:"Cannot open Markdown link",body:String(error.message || error),level:"error"});
+      }
+    });
+  }
   prepare(text, cx) {
     const t = theme();
     const colors = { "--pele-bg": t.background, "--pele-fg": t.foreground, "--pele-muted": t.muted,
@@ -31,7 +49,8 @@ export default class MarkdownPreview {
       .on_size_change((size, cx) => { const width = Math.max(100, size.width / (settings().zoom || 1) - 36); if (width !== this.width) { this.width = width; cx.notify(); } })
       .children(blocks.map((block, i) => {
         if (block.kind === "markdown") {
-          const view = TextView.markdown(`preview-text-${revision}-${i}`, block.text).selectable(true);
+          let view = TextView.markdown(`preview-text-${revision}-${i}`, block.text).selectable(true);
+          if (typeof view.on_link_click === "function") view = view.on_link_click((href,cx)=>this.openLink(href,cx));
           return div().flex_none().text_size(fontSize)
             .when(supported, el => el.on_mouse_down("right", () => { this.pendingMenu = this.review.contextFor(block); }))
             .child(supported ? this.review.decorate(view, block, revision, () => this.session.revision) : view);

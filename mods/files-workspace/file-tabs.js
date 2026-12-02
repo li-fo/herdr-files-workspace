@@ -39,7 +39,7 @@ export function closeDeletedFiles(files, on = null) {
   selectBeforeClosing(closing);
   for (const id of closing) run("tab.close", { id });
 }
-export async function openFile({ space, on, root, file, projectRoot, line, column }) {
+export async function openFile({ space, on, root, file, projectRoot, line, column, preview = false }) {
   if (isMoving({file,on})) throw new Error("This file is being copied or moved.");
   const key = fileKey(space, on, file);
   const media = /\.(png|jpe?g|gif|webp|bmp|svg|ico|tiff?|heic|heif|avif)$/i.test(file);
@@ -57,7 +57,7 @@ export async function openFile({ space, on, root, file, projectRoot, line, colum
   opening.add(key);
   try {
     const name = file.split(/[\\/]/).pop();
-    const info = { key, file, root, projectRoot: projectRoot || root, on: on || null, space };
+    const info = { key, file, root, projectRoot: projectRoot || root, on: on || null, space, preview };
     setShared(OPENING_KEY, { ...(shared(OPENING_KEY) || {}), [space]: info });
     const result = await exec("herdr-app", ["do", "tab.new", "--space", space, "--name", name,
       "--mod", "files-workspace", "--props", JSON.stringify(media ? { viewer: info } : { document: info })]);
