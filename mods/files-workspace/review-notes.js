@@ -1,6 +1,6 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
-import { agents, spaces, theme, hc, notify } from "herdr";
+import { agents, spaces, theme, hc, exec, notify } from "herdr";
 import { relativePath } from "./paths.js";
 
 export function recipientName(agent) {
@@ -19,7 +19,7 @@ function refusedCompletedTurn(result, address) {
     try {
       const { error } = JSON.parse(output);
       if (error?.kind === "status_mismatch" && error.hint === "nothing was typed" &&
-          error.message === address.split("/").pop() + " is done, not idle") return true;
+          [address,address.split("/").pop()].some(id => error.message === id + " is done, not idle")) return true;
     } catch { /* Other diagnostics cannot establish that nothing was typed. */ }
   }
   return false;
@@ -70,25 +70,36 @@ export default class ReviewNotes {
     return agents().filter(a => space && a.space === space);
   }
   send(address, cx, selection = this.notes) {
-    if (this.sending || !selection.length || selection.some(n => n.start === null || !this.notes.includes(n))) return;
+    if (this.sending || !selection.length) return;
+    if (selection.some(n => n.start === null || !this.notes.includes(n))) {
+      notify({title:"Review selection changed",body:"Check the highlighted text before sending.",level:"info"});
+      return;
+    }
     const agent = this.targets().find(a => a.address === address && readyForReview(a));
     if (!agent) { notify({title:"Agent is no longer idle.",level:"info",timeout:3000}); return; }
     const notes = [...selection].sort((a,b) => a.start-b.start);
     const path = relativePath(this.info.file,this.info.projectRoot || this.info.root,!this.info.on);
     const message = ["Markdown review: " + path, ...notes.map(n => "Line " + n.line + "\n" +
       n.quote.split("\n").map(line => "> " + line).join("\n") + "\nComment: " + n.comment)].join("\n\n");
+    // Run the CLI locally even for SSH recipients. Core routes machine/tN.
+    // Allow time for Core's draft wait and the remote submission receipt.
+    const submit = args => address.includes("/")
+      ? exec("hc", args, {timeout:120000})
+      : hc(args);
+    this.sendIssue = null;
     this.sending = true; cx.notify();
     cx.spawn(async cx => {
       try {
-        let r = await hc(["send","--json","--if","idle","--",address,message]);
+        let r = await submit(["send","--json","--if","idle","--",address,message]);
         if (r.code !== 0 && refusedCompletedTurn(r, address) &&
             this.targets().some(a => a.address === address && readyForReview(a))) {
-          r = await hc(["send","--json","--",address,message]);
+          r = await submit(["send","--json","--",address,message]);
         }
         if (r.code !== 0) throw new Error(r.stderr || r.stdout || "Send failed");
         let receipt;
         try { receipt = JSON.parse(r.stdout); } catch { /* Older cores may omit the receipt. */ }
         if (receipt?.started !== true) {
+          this.sendIssue = "Submission unconfirmed · " + address + ". Check the agent input before retrying.";
           notify({title:"Submission not confirmed · " + recipientName(agent),
             body:"Check the agent input before sending again. If the review is still there, press Enter.",level:"info",timeout:5500});
           return;
@@ -96,7 +107,10 @@ export default class ReviewNotes {
         this.notes = this.notes.filter(n => !notes.includes(n));
         this.open = false;
         notify({title:"Sent to " + recipientName(agent),level:"success",timeout:2000});
-      } catch (e) { notify({title:"Could not send review notes",body:String(e.message || e),level:"error",timeout:4500}); }
+      } catch (e) {
+        this.sendIssue = address + " · " + String(e.message || e);
+        notify({title:"Could not send review notes",body:this.sendIssue,level:"error",timeout:4500});
+      }
       finally { this.sending = false; if (!this.closed) cx.notify(); }
     });
   }
@@ -206,6 +220,7 @@ export default class ReviewNotes {
       .hover(s => s.bg(t.hover)).on_mouse_down("left",(_e,cx) => { cx.stop_propagation(); fn(cx); cx.notify(); }).child(label);
     let row = h_flex().items_center().gap(5)
       .child(button("list","Review notes ("+this.notes.length+")",()=>{ this.open=!this.open; }));
+    if (this.sendIssue) row = row.child(div().min_w(0).truncate().child(this.sendIssue));
     if (!this.open) return row.h(28).flex_none().px(5).text_size(12);
     let panel = v_flex().flex_none().max_h(230).overflow_y_scrollbar().p(5).gap(4).text_size(12).child(row);
     for (const n of this.notes) panel = panel.child(h_flex().items_center().gap(5)

@@ -5,10 +5,15 @@ import { markdownBlocks } from "../mods/files-workspace/markdown-blocks.js";
 const source=fs.readFileSync("mods/files-workspace/review-notes.js","utf8").replace(/^import .*;$/gm,"").replaceAll("export function","function").replace("export default class","class");
 let result=1, started=true, calls=[], pending;
 let firstRefusal;
+const exec = async (command,args,options) => {
+  assert.equal(command,"hc");assert.equal(options.on,undefined);assert.equal(options.timeout,120000);
+  return simulatedSend(args);
+};
 const notices=[];
 const agents=()=>[{space:"s",address:"frontend/t4",status:"idle"},{space:"other",address:"t9",status:"idle"}];
+const simulatedSend=async args=>{calls.push(args);if(firstRefusal){const stderr=firstRefusal;firstRefusal=null;return {code:1,stderr};}return {code:result,stderr:"busy",stdout:JSON.stringify({started})};};
 const {ReviewNotes,anchor,relocate,recipientName}=vm.runInNewContext(source+"\n({ReviewNotes,anchor,relocate,recipientName})",{
-  notify:message=>notices.push(message),agents,spaces:()=>[],relativePath:()=>"docs/test.md",hc:async args=>{calls.push(args);if(firstRefusal){const stderr=firstRefusal;firstRefusal=null;return {code:1,stderr};}return {code:result,stderr:"busy",stdout:JSON.stringify({started})};}
+  notify:message=>notices.push(message),agents,spaces:()=>[],relativePath:()=>"docs/test.md",hc:simulatedSend,exec
 });
 const text="앞😀\n~~~mermaid\nA-->B\n~~~\n뒤 😀 **선택**";
 const block=markdownBlocks(text).at(-1);
@@ -38,11 +43,11 @@ for (const value of [false,null]) {
 firstRefusal=JSON.stringify({error:{kind:"status_mismatch",hint:"nothing was typed",message:"t4 is working, not idle"}});
 const beforeBusy=calls.length;
 review.send("frontend/t4",cx);await pending;
-assert.equal(calls.length,beforeBusy+1);assert.equal(review.notes.length,1);
-firstRefusal=JSON.stringify({error:{kind:"status_mismatch",hint:"nothing was typed",message:"t4 is done, not idle"}});
+assert.match(review.sendIssue,/frontend\/t4/);assert.equal(calls.length,beforeBusy+1);assert.equal(review.notes.length,1);
+firstRefusal=JSON.stringify({error:{kind:"status_mismatch",hint:"nothing was typed",message:"frontend/t4 is done, not idle"}});
 started=true;review.open=true;review.send("frontend/t4",cx);await pending;assert.equal(review.notes.length,0);
 assert.deepEqual(Array.from(calls.at(-1)).slice(0,-1),["send","--json","--","frontend/t4"]);
-assert.equal(review.open,false);
+assert.equal(review.open,false);assert.equal(review.sendIssue,null);
 assert.equal(notices.at(-1).timeout,2000);
 assert(notices.some(n=>n.level==="error"));
 const repeated=anchor("abc",0,3);assert.equal(relocate(repeated,"abc abc"),null);
