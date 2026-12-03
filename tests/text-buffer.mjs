@@ -16,6 +16,12 @@ for (const original of ['\ufeffa\r\nb\n', 'a\nb\rc\r\n', 'a\rb']) {
   assert.equal(mixed.text,original.replace(/^\ufeff/,'').replace(/\r\n?/g,'\n'));
   assert.equal(mixed.dirty,false);
   assert.equal(mixed.snapshot().raw,original);
+  for (const eol of ['\n','\r\n']) {
+    const converted = mixed.snapshot(eol);
+    assert.equal(converted.expected,original);
+    assert.equal(converted.raw,original.replace(/\r\n|\r|\n/g,eol));
+    assert.equal(new TextBuffer(converted.raw).readOnly,false);
+  }
   mixed.text+='edit';assert.throws(()=>mixed.snapshot(),/Read-only/);
 }
 assert.throws(()=>new TextBuffer('x'.repeat(1048577)),/1 MiB/);

@@ -18,12 +18,13 @@ export class TextBuffer {
     this.text = this.baseText = body.replace(/\r\n?/g, "\n");
   }
   get dirty() { return this.text !== this.baseText; }
-  snapshot() {
+  snapshot(convertTo) {
     if (this.readOnly) {
       if (this.dirty) throw new Error("Read-only line endings.");
-      return { raw:this.baseRaw, text:this.text, expected:this.baseRaw };
+      if (convertTo === undefined) return { raw:this.baseRaw, text:this.text, expected:this.baseRaw };
     }
-    const raw = this.bom + this.text.replaceAll("\r\n", "\n").replaceAll("\n", this.eol);
+    if (convertTo !== undefined && convertTo !== "\n" && convertTo !== "\r\n") throw new Error("Invalid line ending.");
+    const raw = this.bom + this.text.replaceAll("\r\n", "\n").replaceAll("\n", convertTo ?? this.eol);
     if (byteLength(raw) > MAX_TEXT) throw new Error("Text exceeds 1 MiB; your edits have not been saved.");
     return { raw, text: this.text, expected: this.baseRaw };
   }

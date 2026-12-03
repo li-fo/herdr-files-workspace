@@ -162,14 +162,20 @@ export default class Document {
     const title = this.info.file.split(/[\\/]/).pop() + (this.buffer?.dirty ? " •" : "");
     if (title !== this.title) { this.title = title; run("tab.rename", { id: tab, name: title }); }
   }
-  save(cx) {
+  save(cx, convertTo) {
     if (isMoving(this.info)) return;
-    if (this.closed || !this.buffer?.dirty || this.saving || this.loading) return;
+    if (!this.buffer || this.closed || this.saving || this.loading) return;
+    if (convertTo ? !this.buffer.readOnly || this.buffer.dirty : !this.buffer.dirty) return;
     this.saving = true; this.error = null; this.publishHeader(); cx.notify();
     cx.spawn(async cx => {
       try {
-        const snapshot = this.buffer.snapshot();
+        const snapshot = this.buffer.snapshot(convertTo);
         this.version = await saveText(this.info, snapshot, this.version);
+        if (convertTo) {
+          this.saving = false;
+          if (!this.closed) this.load(cx, {text:snapshot.raw, version:this.version});
+          return;
+        }
         this.buffer.saved(snapshot); this.discardArmed = false;
         this.note = null; this.draftPending = true; this.flushDraft();
       } catch (error) { this.error = String(error.message || error); }
@@ -234,7 +240,11 @@ export default class Document {
         .when(this.markdown && Boolean(this.buffer), el => el.child(button("file-preview", this.previewMode ? "Source" : "Preview", cx => this.togglePreview(cx))))
         .child(button("file-reload", this.discardArmed ? "Discard & reload" : "Reload", cx => this.reload(cx)))))
       .when(Boolean(this.error) && Boolean(this.editor), el => el.child(div().px(12).py(8).text_size(12).text_color(t.ansi1).child(this.error)))
-      .when(Boolean(this.note), el => el.child(div().px(12).py(6).text_size(12).text_color(t.muted).child(this.note)))
+      .when(Boolean(this.note), el => el.child(h_flex().items_center().gap(4).px(12).py(6).text_size(12).text_color(t.muted)
+        .child(div().child(this.note))
+        .when(this.buffer?.readOnly && !this.saving && !this.loading, row => row
+          .child(button("convert-lf", "Convert to LF", cx => this.save(cx, "\n")))
+          .child(button("convert-crlf", "Convert to CRLF", cx => this.save(cx, "\r\n"))))))
       .when(Boolean(this.search?.visible) && !this.previewMode, el => el.child(this.search.render(cx)))
       .child(this.previewMode && this.buffer ? this.renderPreview() : this.editor ? Editor.new(this.editor).font_family(font.font_family).text_size(this.fontSize()).flex_1().min_h(0) : div().p(16).text_color(t.muted).child(this.error || "Loading file…"));
   }
