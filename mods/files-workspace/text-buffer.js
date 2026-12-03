@@ -11,14 +11,18 @@ export class TextBuffer {
     if (/[\x00-\x08\x0e-\x1f]/.test(raw)) throw new Error("Binary file — text editing is unavailable.");
     this.bom = raw.startsWith("\ufeff") ? "\ufeff" : "";
     const body = raw.slice(this.bom.length);
-    if (body.replaceAll("\r\n", "").includes("\r")) throw new Error("Unsupported CR-only line endings; open in an external editor.");
-    if (body.includes("\r\n") && body.replaceAll("\r\n", "").includes("\n")) throw new Error("Mixed line endings; normalize them in an external editor before editing here.");
+    const withoutPairs = body.replaceAll("\r\n", "");
+    this.readOnly = withoutPairs.includes("\r") || (body.includes("\r\n") && withoutPairs.includes("\n"));
     this.eol = body.includes("\r\n") ? "\r\n" : "\n";
     this.baseRaw = raw;
-    this.text = this.baseText = body.replaceAll("\r\n", "\n");
+    this.text = this.baseText = body.replace(/\r\n?/g, "\n");
   }
   get dirty() { return this.text !== this.baseText; }
   snapshot() {
+    if (this.readOnly) {
+      if (this.dirty) throw new Error("Read-only line endings.");
+      return { raw:this.baseRaw, text:this.text, expected:this.baseRaw };
+    }
     const raw = this.bom + this.text.replaceAll("\r\n", "\n").replaceAll("\n", this.eol);
     if (byteLength(raw) > MAX_TEXT) throw new Error("Text exceeds 1 MiB; your edits have not been saved.");
     return { raw, text: this.text, expected: this.baseRaw };

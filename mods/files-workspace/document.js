@@ -76,12 +76,12 @@ export default class Document {
           : restoreDraft(this.info.key, loaded);
         const buffer = restored.buffer;
         const t = theme();
-        const editor = EditorState.new({ value: buffer.text, language: language(this.info.file), readonly: false,
+        const editor = EditorState.new({ value: buffer.text, language: language(this.info.file), readonly: buffer.readOnly,
           font_family: settings().font_family, font_size: settings().font_size ?? 13,
           syntax: { heading: t.ansi4, strong: t.ansi5, code: t.ansi2, quote: t.dim, list: t.ansi3, link: t.ansi6, keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
         this.editor?.release(); this.editor = editor; this.buffer = buffer; this.version = restored.version;
         if (this.previewMode) this.preparePreview(cx);
-        this.note = restored.note; this.error = loadError || null;
+        this.note = buffer.readOnly ? "Read-only · Original line endings preserved." : restored.note; this.error = loadError || null;
         editor.on("change", (_event, cx) => {
           this.applyTextChange(editor.value(), cx, false);
         });
@@ -112,7 +112,7 @@ export default class Document {
   }
   applyTextChange(text, cx, updateEditor = true) {
     if (this.closed || !this.buffer || !this.editor) return;
-    if (isMoving(this.info)) { if (this.editor.value() !== this.buffer.text) this.editor.set_value(this.buffer.text); return; }
+    if (this.buffer.readOnly || isMoving(this.info)) { if (this.editor.value() !== this.buffer.text) this.editor.set_value(this.buffer.text); return; }
     if (updateEditor && this.editor.value() !== text) this.editor.set_value(text);
     this.buffer.text = text;
     this.discardArmed = false; this.draftPending = true; this.note = null;
@@ -135,7 +135,7 @@ export default class Document {
     if (!this.editor || this.loading) return;
     this.previewMode = false;
     this.search ||= new DocumentSearch(this);
-    this.search.open(replace, cx); this.publishHeader();
+    this.search.open(replace && !this.buffer?.readOnly, cx); this.publishHeader();
   }
   searchKeyUp(e, cx) {
     // Native Editor search actions consume key-down before the mod wrapper.

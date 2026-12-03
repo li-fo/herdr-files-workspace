@@ -36,7 +36,7 @@ export default class DocumentSearch {
     this.doc.applyTextChange(text, cx);
   }
   replace(all, cx) {
-    if (this.doc.saving || this.doc.loading || this.doc.closed || this.doc.canEdit?.() === false) return;
+    if (this.doc.buffer?.readOnly || this.doc.saving || this.doc.loading || this.doc.closed || this.doc.canEdit?.() === false) return;
     const { text, found } = this.results(); if (!found.length) return;
     const next = replaceMatches(text, all ? found : [found[this.index]], this.replacement.value());
     if (next === text) return;
@@ -62,14 +62,14 @@ export default class DocumentSearch {
         .child(button("case", this.sensitive ? "Aa: on" : "Aa: off", cx => { this.sensitive = !this.sensitive; this.reveal(false); cx.notify(); }))
         .child(button("prev", "Previous", cx => this.move(-1, cx))).child(button("next", "Next", cx => this.move(1, cx)))
         .child(div().child(`${found.length ? this.index + 1 : 0}/${found.length}`))
-        .child(button("replace-mode", "Replace", cx => { this.replacing = !this.replacing; cx.notify(); }))
+        .when(!this.doc.buffer?.readOnly, el => el.child(button("replace-mode", "Replace", cx => { this.replacing = !this.replacing; cx.notify(); })))
         .child(button("close", "Close", cx => { this.visible = false; cx.notify(); })))
-      .when(this.replacing, el => el.child(h_flex().w_full().flex_none().gap(5).items_center().child(input(this.replacement))
+      .when(this.replacing && !this.doc.buffer?.readOnly, el => el.child(h_flex().w_full().flex_none().gap(5).items_center().child(input(this.replacement))
         .child(button("one", "Replace", cx => this.replace(false, cx)))
         .child(button("all", "Replace all", cx => this.replace(true, cx)))
         .when(Boolean(this.undo && text === this.undo.after), el => el.child(button("undo", "Undo replace", cx => { if (!this.doc.saving && !this.doc.loading && this.doc.editor.value() === this.undo.after) { this.apply(this.undo.before, cx); this.undo = null; } })))))
       .child(div().w_full().flex_none().truncate().text_color(t.muted).child(this.canSelect() ? "Select a result to go to the matching text. Save to write changes to disk." : "Search results show line locations without moving the cursor. Save to write changes to disk."))
-      .when(this.replacing, el => el.child(div().w_full().flex_none().text_color(t.muted).child(this.canReplace() ? "Use the editor's Undo shortcut to undo a replacement." : "Replacing resets the editor cursor and native undo history. Undo replace restores the last replacement until you edit again.")))
+      .when(this.replacing && !this.doc.buffer?.readOnly, el => el.child(div().w_full().flex_none().text_color(t.muted).child(this.canReplace() ? "Use the editor's Undo shortcut to undo a replacement." : "Replacing resets the editor cursor and native undo history. Undo replace restores the last replacement until you edit again.")))
       .when(Boolean(this.query.value()) && !found.length, el => el.child(div().text_color(t.muted).child("No matches")))
       .when(found.length > 0, el => el.child(v_flex().relative().w_full().h(Math.min(5, found.length) * 28).flex_none()
         .child(v_virtual_list("search-results", found.length, 28, i => `${found[i].start}:${found[i].end}`,

@@ -10,7 +10,14 @@ b.text+='typing during save\n';b.saved(first);assert(b.dirty);assert.equal(b.sna
 b.saved(b.snapshot());assert.equal(b.dirty,false);
 assert.equal(byteLength('한글😀'),Buffer.byteLength('한글😀'));
 assert.throws(()=>new TextBuffer('a\0b'),/Binary/);
-assert.throws(()=>new TextBuffer('a\r\nb\n'),/Mixed/);
+for (const original of ['\ufeffa\r\nb\n', 'a\nb\rc\r\n', 'a\rb']) {
+  const mixed = new TextBuffer(original);
+  assert.equal(mixed.readOnly,true);
+  assert.equal(mixed.text,original.replace(/^\ufeff/,'').replace(/\r\n?/g,'\n'));
+  assert.equal(mixed.dirty,false);
+  assert.equal(mixed.snapshot().raw,original);
+  mixed.text+='edit';assert.throws(()=>mixed.snapshot(),/Read-only/);
+}
 assert.throws(()=>new TextBuffer('x'.repeat(1048577)),/1 MiB/);
 b.text='x'.repeat(1048577);assert.throws(()=>b.snapshot(),/1 MiB/);
 console.log('PASS UTF-8 size bounds, binary rejection, BOM/CRLF preservation and edits made during save');
