@@ -53,7 +53,7 @@ def main():
             content['mod'] = 'files-workspace'
             counts[0] += 1
         header = content.get('pane', {}).get('header', {}).get('content', {})
-        if header.get('mod') in ('pane', 'files-workspace-header'):
+        if header.get('mod') in ('pane', 'sheet-pane', 'files-workspace-header'):
             header['mod'] = 'files-workspace-header'
             counts[1] += 1
         for child in node.get('children', []):
@@ -76,8 +76,40 @@ def main():
                 return found
         return None
 
+    base = json.loads((app / 'layouts/main.json').read_text())
+    body = find(layout, 'work-body')
+    for name in ('pane_gaps', 'sidebar_button', 'space_marks', 'helpers'):
+        option = base.get('options', {}).get(name)
+        if not option or name in layout.get('options', {}):
+            continue
+        if name == 'pane_gaps' and body and find(layout, 'sheet') is None:
+            for value, patch in option['set'].items():
+                patch.pop('sheet', None)
+                patch['work-body'] = {'gap': int(value)}
+            option['set']['off'] = {'work-body': {'gap': 0}, 'main': {'content': {'pane': {'gap': 0}}}}
+        layout.setdefault('options', {})[name] = option
+    if 'sidebar_button' in base.get('options', {}):
+        for old, new, mod in [('brand', 'sidebar-top', 'workspace-chrome'),
+                              ('sidebar-footer', 'sidebar-footer', 'workspace-chrome'),
+                              ('spaces', 'spaces', 'spaces'), ('agents', 'agents', 'agents')]:
+            node, source = find(layout, old), find(base, new)
+            if node and source and node.get('content', {}).get('mod') == mod and source['content']['mod'] == 'sheet-side':
+                node['content'] = source['content']
+        margin = find(base, 'sheet-left-margin')
+        if body and margin and find(layout, 'sheet-left-margin') is None:
+            body['children'].insert(0, margin)
+    def connect_agent_gaps(node):
+        option = layout.get('options', {}).get('pane_gaps', {})
+        if node.get('id', '').startswith('fw-agent-group-') and 'set' in option:
+            for choice in option.get('choices', []):
+                value = choice['value']
+                if value in ('off', '4', '8', '12'):
+                    option['set'].setdefault(value, {}).setdefault(node['id'], {'gap': 0 if value == 'off' else int(value)})
+        for child in node.get('children', []):
+            connect_agent_gaps(child)
+    connect_agent_gaps(layout)
     tabs, main_view = find(layout, 'tabs'), find(layout, 'main')
-    if (tabs and main_view and tabs.get('content', {}).get('mod') in ('tabs', 'files-workspace-agents')
+    if (tabs and main_view and tabs.get('content', {}).get('mod') in ('tabs', 'sheet-tabs', 'files-workspace-agents')
             and main_view.get('content', {}).get('tab') == 'active'):
         tabs['content']['mod'] = 'files-workspace-agents'
         if find(layout, 'files-workspace-views') is None:

@@ -62,7 +62,7 @@ function Connect-Workspace($node) {
     if ($node.content.mod -in @('files', 'files-workspace')) {
         $node.content.mod = 'files-workspace'; $script:filesBlocks++
     }
-    if ($node.content.pane.header.content.mod -in @('pane', 'files-workspace-header')) {
+    if ($node.content.pane.header.content.mod -in @('pane', 'sheet-pane', 'files-workspace-header')) {
         $node.content.pane.header.content.mod = 'files-workspace-header'; $script:headerBlocks++
     }
     foreach ($child in $node.children) { Connect-Workspace $child }
@@ -80,6 +80,58 @@ function Find-WorkspaceNode($node, [string]$id) {
     if ($node.id -eq $id) { return $node }
     foreach ($child in $node.children) { $found = Find-WorkspaceNode $child $id; if ($found) { return $found } }
 }
+$basePath = Join-Path $AppHome 'layouts\main.json'
+if (Test-Path -LiteralPath $basePath) {
+    $base = Get-Content -LiteralPath $basePath -Raw | ConvertFrom-Json
+    foreach ($name in 'pane_gaps','sidebar_button','space_marks','helpers') {
+        if (!$base.options.$name -or $layout.options.$name) { continue }
+        if (!$layout.options) { $layout | Add-Member options ([pscustomobject]@{}) }
+        $option = $base.options.$name
+        if ($name -eq 'pane_gaps' -and !(Find-WorkspaceNode $layout 'sheet')) {
+            $body = Find-WorkspaceNode $layout 'work-body'
+            if ($body) {
+                foreach ($choice in $option.set.PSObject.Properties) {
+                    $choice.Value.PSObject.Properties.Remove('sheet')
+                    $choice.Value | Add-Member 'work-body' ([pscustomobject]@{gap=[int]$choice.Name})
+                }
+                $option.set | Add-Member off ([pscustomobject]@{'work-body'=@{gap=0};main=@{content=@{pane=@{gap=0}}}})
+            }
+        }
+        $layout.options | Add-Member $name $option
+    }
+    if ($base.options.sidebar_button) {
+        foreach ($pair in @('brand sidebar-top workspace-chrome','sidebar-footer sidebar-footer workspace-chrome','spaces spaces spaces','agents agents agents')) {
+            $oldId,$newId,$mod = $pair.Split(' ')
+            $node = Find-WorkspaceNode $layout $oldId
+            $source = Find-WorkspaceNode $base $newId
+            if ($node.content.mod -eq $mod -and $source.content.mod -eq 'sheet-side') {
+                $node.content = $source.content
+            }
+        }
+        $body = Find-WorkspaceNode $layout 'work-body'
+        $margin = Find-WorkspaceNode $base 'sheet-left-margin'
+        if ($body -and $margin -and !(Find-WorkspaceNode $layout 'sheet-left-margin')) {
+            $body.children = @($margin) + @($body.children)
+        }
+    }
+}
+function Connect-AgentGaps($node) {
+    if ($node.id -like 'fw-agent-group-*') {
+        foreach ($choice in $layout.options.pane_gaps.choices) {
+            $value = $choice.value
+            if ($value -notin 'off','4','8','12') { continue }
+            $patches = $layout.options.pane_gaps.set
+            if (!$patches) { continue }
+            if (!$patches.$value) { $patches | Add-Member $value ([pscustomobject]@{}) }
+            if (!$patches.$value.PSObject.Properties[$node.id]) {
+                $gap = if ($value -eq 'off') { 0 } else { [int]$value }
+                $patches.$value | Add-Member $node.id ([pscustomobject]@{gap=$gap})
+            }
+        }
+    }
+    foreach ($child in $node.children) { Connect-AgentGaps $child }
+}
+Connect-AgentGaps $layout
 $sidePanel = Find-WorkspaceNode $layout 'panel'
 # Let the shared Files/Changes panel shrink below the stock layout's minimum.
 if ($sidePanel -and $sidePanel.min -eq 280 -and (Find-WorkspaceNode $sidePanel 'files')) {
@@ -87,7 +139,7 @@ if ($sidePanel -and $sidePanel.min -eq 280 -and (Find-WorkspaceNode $sidePanel '
 }
 $tabsNode = Find-WorkspaceNode $layout 'tabs'
 $mainNode = Find-WorkspaceNode $layout 'main'
-if ($tabsNode.content.mod -in @('tabs', 'files-workspace-agents') -and $mainNode.content.tab -eq 'active') {
+if ($tabsNode.content.mod -in @('tabs', 'sheet-tabs', 'files-workspace-agents') -and $mainNode.content.tab -eq 'active') {
     $tabsNode.content.mod = 'files-workspace-agents'
     if (!(Find-WorkspaceNode $layout 'files-workspace-views')) {
         function Wrap-WorkspaceView($node) {

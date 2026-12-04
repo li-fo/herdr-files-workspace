@@ -91,16 +91,36 @@ export function makeSplit(value) {
   }
   return { id: SPLIT, type: "column", min: 0, resizable: false, children: current.tree ? [render(current.tree)] : [] };
 }
+// Layout options target block IDs. Keep their targets in sync with the generated groups.
+function updateGroupGaps(root, previous, next) {
+  const option = root.options?.pane_gaps;
+  if (!option?.set) return;
+  function groups(node, fn) {
+    if (!node) return;
+    if (node.id?.startsWith("fw-agent-group-")) fn(node.id);
+    for (const child of node.children ?? []) groups(child, fn);
+  }
+  for (const { value } of option.choices ?? []) {
+    const gap = value === "off" ? 0 : Number(value);
+    if (!Number.isFinite(gap)) continue;
+    const patch = option.set[value] ??= {};
+    groups(previous, id => { delete patch[id]; });
+    groups(next, id => { patch[id] = { gap }; });
+  }
+}
 export function withSplit(root, value) {
   const current = Array.isArray(value) ? { version: 2, open: true, tree: newTree(value), zoom: null } : state(value);
   if (!current.tree) throw new Error("Choose at least one agent.");
   const copy = JSON.parse(JSON.stringify(root)), stack = find(copy, STACK);
   if (!stack) throw new Error("Install the Files Workspace layout before opening Agents View.");
-  stack.children = stack.children.filter(n => n.id !== SPLIT).concat(makeSplit(current));
+  const next = makeSplit(current);
+  updateGroupGaps(copy, find(stack, SPLIT), next);
+  stack.children = stack.children.filter(n => n.id !== SPLIT).concat(next);
   stack.active = SPLIT; return copy;
 }
 export function withoutSplit(root) {
   const copy = JSON.parse(JSON.stringify(root)), stack = find(copy, STACK);
+  if (stack) updateGroupGaps(copy, find(stack, SPLIT), null);
   if (stack) { stack.children = stack.children.filter(n => n.id !== SPLIT); stack.active = stack.children[0]?.id; }
   return copy;
 }

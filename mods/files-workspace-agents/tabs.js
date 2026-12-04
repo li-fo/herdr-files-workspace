@@ -153,6 +153,10 @@ export default class Tabs extends View {
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => this.wheel(e))
+      .when(Boolean(sidebar?.hidden), el => el.child(button("restore-sidebar", "☰", () => {
+        run("layout.show", { id: "sidebar" });
+        if (find(root, "sheet-left-margin")) run("layout.hide", { id: "sheet-left-margin" });
+      }).tooltip("Show sidebar")))
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().when(Boolean(this.scroll), el => el.track_scroll(this.scroll))
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll?.scroll_to_item(scrollIndex); cx.notify(); } })
         .children(shown.map(item)))
