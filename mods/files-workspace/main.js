@@ -325,12 +325,19 @@ export default class Files extends View {
     }
     if (this.selection && this.selected && !this.selection.items.has(this.selected.path)) this.selected = [...this.selection.items.values()].at(-1) || null;
     // Closed folders are a cache, not a permanent allocation from the visible-tree budget.
-    for (const [cached] of this.entries) {
-      const total = [...this.entries.values()].reduce((n,rows)=>n+rows.length,0);
-      if (total + entries.length <= TOTAL && this.entries.size < 64) break;
-      if (cached && cached !== path && !this.folders.has(cached)) this.entries.delete(cached);
+    let used = 0;
+    for (const [cached, rows] of this.entries) {
+      if (cached !== path) used += rows.length;
     }
-    const used = [...this.entries.entries()].filter(([p]) => p !== path).reduce((n, [, e]) => n + e.length, 0);
+    const incoming = Math.min(entries.length, PER_FOLDER);
+    const extraSlot = this.entries.has(path) ? 0 : 1;
+    for (const [cached, rows] of this.entries) {
+      if (used + incoming <= TOTAL && this.entries.size + extraSlot <= 64) break;
+      if (cached && cached !== path && !this.folders.has(cached)) {
+        this.entries.delete(cached);
+        used -= rows.length;
+      }
+    }
     this.entries.set(path, entries.slice(0, Math.max(0, Math.min(PER_FOLDER, TOTAL - used))).sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)));
     if (entries.length > PER_FOLDER || used + entries.length > TOTAL) this.limited = true;
   }
