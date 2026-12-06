@@ -53,7 +53,7 @@ function drag(from,to,y) {
   event(from,"on_mouse_down"); event(to,"on_mouse_move",y); draw(); event(to,"on_mouse_up",y); draw();
 }
 draw();
-assert.match(nodes.get("Space-s").tip,/승인 대기 1 · 완료 1 · 작업 중 1/);
+assert.equal(nodes.get("Space-s").tip,"S · This computer · 승인 대기 1 · 완료 1 · 작업 중 1 · s");
 assert(nodes.get("Space-s").childNodes.some(child=>child.childNodes?.includes("!")));
 list.splice(2,1); draw();
 assert(!nodes.get("Space-s").childNodes.some(child=>child.childNodes?.includes("!")));

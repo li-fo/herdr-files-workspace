@@ -64,7 +64,8 @@ export function favorites(view, p) {
     const target = !picker && drag?.over && sameFavorite(drag.over, item);
     return h_flex().relative().id(item.kind + "-" + item.id).h(25).flex_none().gap(6).px(6).items_center().rounded(4)
       .bg(item.active && !picker ? t.selected : t.background).hover(el => el.bg(t.hover))
-      .text_color(available ? t.foreground : t.dim).tooltip([item.kind, label, item.id, detail].filter(Boolean).join(" · "))
+      .text_color(available ? t.foreground : t.dim).tooltip((item.kind === "Space"
+        ? [label, detail, item.id] : [item.kind, label, item.id, detail]).filter(Boolean).join(" · "))
       .when(picker, el => el.on_click((_event, cx) => toggle(item, cx)))
       .when(!picker, el => el.on_mouse_down("left", e => {
         view.favoriteDrag = { source: item, start: e.position, moved: false };
