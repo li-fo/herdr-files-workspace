@@ -14,11 +14,29 @@ export class SelectionHandoff {
     this.at = 0;
     if (props.role === "selection-handoff") {
       this.input = TextareaState.new({ rows: 7 });
-      this.input.set_value(cx.read_from_clipboard() ?? "");
+      this.input.set_value(props.copiedSelection ? cx.read_from_clipboard() ?? "" : "");
     } else {
+      this.nativeSource = this.canCopySource();
       this.focus = cx.focus_handle();
       this.focus.focus();
     }
+  }
+
+  canCopySource() {
+    const source = this.props.target.terminal;
+    const active = focused();
+    return active?.terminal === source &&
+      Boolean(active.selection || terminals().find(t => t.address === source)?.selection);
+  }
+
+  openDraft() {
+    // Overlay focus can hide focused().selection. Never copy a different pane.
+    const active = focused();
+    const copiedSelection = this.canCopySource() ||
+      (this.nativeSource && active?.terminal === this.props.target.terminal);
+    if (copiedSelection) run("terminal.copy");
+    openOverlay({ mod, kind:"dialog", width:560, height:510,
+      props:{ role:"selection-handoff", source:this.props.target.terminal, copiedSelection } });
   }
 
   menu(cx) {
@@ -30,14 +48,7 @@ export class SelectionHandoff {
     const parent = term?.parent && all.find(t => t.address === term.parent);
     const program = term?.labels?.["herdr.right-click"] === "program";
     const actions = [
-      ["Send selection to agent…", () => {
-        if (focused()?.terminal !== terminal || !terminals().find(t => t.address === terminal)?.selection) {
-          notify({title:"Select text in the source terminal first.", level:"info"});
-          return;
-        }
-        run("terminal.copy");
-        openOverlay({ mod, kind:"dialog", width:560, height:510, props:{ role:"selection-handoff", source:terminal } });
-      }],
+      ["Send selection to agent…", () => this.openDraft()],
       ...(inTab ? [["Rename","pane.rename",{pane}],["Split right","pane.split",{pane,direction:"right"}],
         ["Split down","pane.split",{pane,direction:"down"}],["Zoom","pane.zoom",{pane}]] : []),
       ...(term ? [[program ? "Use Herdr right-click menu" : "Send right-clicks to pane","terminal.right_click",
@@ -111,6 +122,13 @@ export class SelectionHandoff {
     const button = (...args) => this.view.button(...args);
     return v_flex().size_full().p(12).gap(6).bg(theme().popover)
       .child("Send selection to agent")
+      .when(!this.props.copiedSelection, el => el.child("For a selection inside Codex, copy it with Ctrl+C, then use Paste copied text."))
+      .child(button("paste-copied-text","Paste copied text", c => {
+        const text = c.read_from_clipboard();
+        if (text) this.input.set_value(text);
+        else notify({title:"Clipboard contains no text.",level:"info"});
+        c.notify();
+      }, !this.busy))
       .child(Textarea.new(this.input).w_full().h(165).px(8).bg(theme().raised))
       .child(v_flex().id("handoff-recipients").flex_1().min_h(0).overflow_y_scrollbar()
         .when(!choices.length,el=>el.child("No other agent is available."))
