@@ -342,30 +342,44 @@ export default class Files extends View {
     if (entries.length > PER_FOLDER || used + entries.length > TOTAL) this.limited = true;
   }
 
+  switchTreeContext(context, cwd, on) {
+    if (this.context) {
+      this.treeStates.delete(this.context);
+      this.treeStates.set(this.context, { folders: new Set(this.folders), selected: this.selected, selection: this.selection,
+        entries: new Map(this.entries), marks: this.marks, projectRoot: this.projectRoot });
+    }
+    this.drag?.cancel();
+    const saved = this.treeStates.get(context);
+    this.treeStates.delete(context);
+    while (this.treeStates.size > 12) this.treeStates.delete(this.treeStates.keys().next().value);
+    this.nextGitAt = 0;
+    this.gitDeferred = false;
+    this.treeGeneration = (this.treeGeneration || 0) + 1;
+    this.stopWatch();
+    this.context = context;
+    this.projectRoot = saved?.projectRoot || null;
+    this.root = cwd;
+    this.on = on;
+    this.entries = saved?.entries || new Map();
+    this.folders = saved?.folders || new Set();
+    this.deferredListings = new Map();
+    this.folderErrors = new Map();
+    this.pending = new Set();
+    this.marks = saved?.marks || {};
+    this.selected = saved?.selected || null;
+    this.selection = saved?.selection || new FileSelection(this.selected ? [this.selected] : []);
+    this.show(null);
+    this.error = null;
+    this.limited = false;
+    this.loading = false;
+  }
+
   refresh(cx) {
     const { cwd, on } = location(), context = key();
     if (context === this.context && this.drag?.state?.active) { this.refreshDeferred = true; return; }
     if (this.loading && context === this.context) return;
     this.refreshDeferred = false;
-    if (context !== this.context) {
-      if (this.context) {
-        this.treeStates.delete(this.context);
-        this.treeStates.set(this.context, { folders: new Set(this.folders), selected: this.selected, selection: this.selection,
-          entries: new Map(this.entries), marks: this.marks, projectRoot: this.projectRoot });
-      }
-      this.drag?.cancel();
-      const saved = this.treeStates.get(context);
-      this.treeStates.delete(context);
-      while (this.treeStates.size > 12) this.treeStates.delete(this.treeStates.keys().next().value);
-      this.nextGitAt = 0; this.gitDeferred = false;
-      this.treeGeneration = (this.treeGeneration || 0) + 1;
-      this.stopWatch();
-      this.context = context; this.projectRoot = saved?.projectRoot || null; this.root = cwd; this.on = on;
-      this.entries = saved?.entries || new Map(); this.folders = saved?.folders || new Set();
-      this.deferredListings = new Map(); this.folderErrors = new Map();
-      this.pending = new Set(); this.marks = saved?.marks || {}; this.selected = saved?.selected || null; this.selection = saved?.selection || new FileSelection(this.selected ? [this.selected] : []); this.show(null); this.watched = null; this.error = null; this.limited = false;
-      this.loading = false;
-    }
+    if (context !== this.context) this.switchTreeContext(context, cwd, on);
     if (!cwd) return;
     const generation = this.treeGeneration;
     const current = () => {
