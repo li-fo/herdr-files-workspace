@@ -25,6 +25,7 @@ const seed = [{ kind:"Space", id:"s", name:"S" }, { kind:"Agent", id:"a", name:"
 const agent = (address, status) => ({ address, status, space:"s" });
 const list = [agent("a","working"), agent("a","working"), agent("b","blocked"), agent("c","done")];
 const context = {
+  ...await import("../mods/files-workspace-agents/favorite-state.js"),
   div:element, svg:element, h_flex:element, v_flex:element, theme:()=>({}), layout:()=>({}),
   spaces:()=>[seed[0]], agents:()=>list, shared:()=>null, setShared(){}, host:{}, find(){},
   localStorage:{getItem:k=>store.get(k), setItem:(k,v)=>store.set(k,v)}, run:(...args)=>calls.push(args)
