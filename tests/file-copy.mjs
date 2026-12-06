@@ -6,7 +6,8 @@ import {spawnSync} from 'node:child_process';
 const source=fs.readFileSync('mods/files-workspace/main.js','utf8').replace(/^import .*;$/gm,'').replace('export default class Files','class Files');
 let overlay, closed, finished, started=0;
 const values=new Map(),tasks=[];
-const Files=vm.runInNewContext(source+'\nFiles',{
+const jobSource = fs.readFileSync('mods/files-workspace/move-job.js','utf8').replace(/^import .*;$/gm,'').replaceAll('export ','');
+const {Files, runMoveJob}=vm.runInNewContext(jobSource+'\n'+source+'\n({Files, runMoveJob})',{
   View:class {},openOverlay:value=>overlay=value,notify:value=>finished=value,
   closeDeletedFiles:items=>closed=items,endMove(){},props:()=>({}),
   shared:key=>values.get(key),setShared:(key,value)=>values.set(key,value),
@@ -23,7 +24,7 @@ panel.take(cx);assert.equal(chosen.req.operation,'copy');assert.equal(chosen.des
 values.set('files-workspace.request',{...overlay.props.dropChoice,id:'context-copy',action:'copy-to'});
 panel.take(cx);assert.equal(overlay.props.ask.operation,'copy');assert.equal(overlay.props.ask.kind,'move');
 panel.moveJob={token:'test',operation:'copy',req:{rootPath:panel.root,on:null},pending:[{src:'F:/repo/a.txt',dest:'F:/repo/dest/a.txt'},{src:'F:/repo/b.txt',dest:'F:/repo/dest/b.txt'}],completed:[],skipped:0};
-panel.runMoveJob(cx);
+runMoveJob(panel,cx);
 for(let i=0;i<tasks.length;i++) await tasks[i];
 assert.equal(started,2);assert.equal(panel.moveJob,null);
 assert.equal(closed.length,2);assert(closed.every(item=>item.file.startsWith('F:/repo/dest/')),'source tabs stay open');

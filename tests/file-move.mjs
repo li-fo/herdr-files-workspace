@@ -41,7 +41,7 @@ drag.move({x:10,y:0},'docs/sub');assert.equal(drag.state.target,null);drag.cance
 let task, mutations=0, refreshed=0, closed=[], notices=[], overlay;
 let moveResult=rows=>({completed:[rows[0]],error:"Second file is locked"});
 const live=[{tab:'tab-a'}];
-const Files=vm.runInNewContext(read('main').replace('default class Files','class Files')+'\nFiles',{
+const Files=vm.runInNewContext(read('move-job')+'\n'+read('main').replace('default class Files','class Files')+'\nFiles',{
   View:class {},...api,FileDrag,selectionRoots,shared:k=>state.get(k),setShared:(k,v)=>state.set(k,v),
   TAB_KEY:'tabs',OPENING_KEY:'opening',panes:()=>live,isWindows:()=>true,
   openOverlay:value=>overlay=value,notify:n=>notices.push(n),closeDeletedFiles:files=>closed=files,

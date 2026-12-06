@@ -1,7 +1,8 @@
+import { startMoveJob, resolveMoveConflict, finishMoveJob } from "./move-job.js";
 import { loadText } from "./remote-text.js";
 import { TextBuffer } from "./text-buffer.js";
 import { FileDrag } from "./file-drag.js";
-import { planMove, moveFiles, beginMove, endMove, matchesPath } from "./file-move.js";
+import { planMove } from "./file-move.js";
 import * as host from "herdr";
 import { FileSelection, visibleFiles, selectionRoots } from "./file-selection.js";
 import { addGitMark, gitMark } from "./git-marks.js";
@@ -22,7 +23,7 @@ import { spaces, panes, focused, run, readTextFile, watchFolder, theme, settings
 import { exec, windows, isWindows } from "./windows.js";
 import ICONS from "./icons.js";
 import { downloadDirectory } from "./download-settings.js";
-import { openFile, tabContext, closeDeletedFileTabs, closeDeletedFiles, TAB_KEY, OPENING_KEY } from "./file-tabs.js";
+import { openFile, tabContext, closeDeletedFileTabs, closeDeletedFiles } from "./file-tabs.js";
 import { recordTabVisit } from "./tab-history.js";
 import Document from "./document.js";
 import TransferQueue from "./transfer-queue.js";
@@ -690,86 +691,11 @@ export default class Files extends View {
   }
 
   moveItems(req, destination, cx) {
-    if (this.moveJob || this.batchBusy || req.rootPath !== this.root || (req.on || null) !== (this.on || null)) return;
-    const operation = req.operation === "copy" ? "copy" : "move";
-    let items, token;
-    try {
-      items = planMove(req.rootPath, req.items, destination, !req.on && isWindows());
-      if (!items.length) return;
-      const protectedItems = [...items, ...items.map(item => ({src:item.dest,dir:true}))];
-      const affected = entry => (entry.on || null) === (req.on || null)
-        && protectedItems.some(item => matchesPath(entry.file, item, !req.on && isWindows()));
-      if (Object.values(shared(OPENING_KEY) || {}).some(affected)) throw new Error("Wait for the file tab to finish opening.");
-      for (const entry of Object.values(shared(TAB_KEY) || {}).filter(affected)) {
-        const live = panes().filter(p => p.tab === entry.tab);
-        if (!live.length) continue;
-        const state = shared("files-workspace.editor:" + entry.key);
-        if (state?.dirty || state?.saving || state?.loading) throw new Error("Save changes and wait for loading to finish before copying or moving: " + entry.file);
-        if (live.length > 1 || live[0].terminal) throw new Error("Close the affected split file tab before copying or moving: " + entry.file);
-      }
-      token = beginMove(protectedItems, req.on);
-    } catch (error) { notify({title:operation === "copy" ? "Cannot copy files" : "Cannot move files",body:String(error.message || error),level:"error"}); return; }
-    this.moveJob = {token,req,operation,pending:items,completed:[],skipped:0,policy:null};
-    this.runMoveJob(cx);
-  }
-
-  runMoveJob(cx) {
-    const job = this.moveJob;
-    if (!job || this.batchBusy) return;
-    this.batchBusy = true;
-    cx.spawn(async cx => {
-      try {
-        const result = await moveFiles(job.operation === "copy" ? job.pending.slice(0,1) : job.pending, job.req.on, job.operation);
-        job.completed.push(...result.completed);
-        job.skipped += result.skipped?.length || 0;
-        job.pending = job.pending.slice(result.completed.length + (result.skipped?.length || 0));
-        if (result.error) { this.finishMove(result.error, cx); return; }
-        if (result.conflict) {
-          job.conflict = result.conflict;
-          openOverlay({mod:"files-workspace",kind:"dialog",width:560,height:330,
-            props:{moveConflict:{...result.conflict,operation:job.operation,token:job.token,from:this.me}}});
-        } else if (!job.pending.length) this.finishMove(null, cx);
-        else if (!result.completed.length && !result.skipped?.length) this.finishMove("No operation result was returned.",cx);
-        else cx.notify();
-      } catch (error) { this.finishMove(String(error.message || error), cx); }
-      finally {
-        this.batchBusy = false; cx.notify();
-        if (this.moveJob === job && !job.conflict && job.pending.length) this.runMoveJob(cx);
-      }
-    });
+    startMoveJob(this, req, destination, cx);
   }
 
   resolveMove(req, cx) {
-    const job = this.moveJob;
-    if (!job || req.token !== job.token || !job.conflict || this.batchBusy) return;
-    if (req.choice === "cancel") { this.finishMove(null, cx, true); return; }
-    if (!["overwrite","rename","skip"].includes(req.choice)) return;
-    if (req.all) job.policy = req.choice;
-    job.pending = job.pending.map((item,index) => ({...item,policy:index === 0 ? req.choice : job.policy || undefined}));
-    job.conflict = null;
-    this.runMoveJob(cx);
-  }
-
-  finishMove(error, cx, cancelled = false) {
-    const job = this.moveJob;
-    if (!job) return;
-    try {
-      if (job.completed.length) {
-        const closed = job.completed.flatMap(item => [...(job.operation === "copy" ? [] : [{file:item.src,directory:item.dir}]),
-          ...(item.replaced ? [{file:item.dest,directory:true}] : [])]);
-        closeDeletedFiles(closed, job.req.on);
-        this.treeStates?.clear();
-        if (!this.closed && this.root === job.req.rootPath && (this.on || null) === (job.req.on || null)) {
-          this.clearSelection();
-          for (const item of job.completed) this.reveal(item.dest.replaceAll("\\","/"), item.dir);
-          this.refresh(cx);
-        }
-      }
-      const action = job.operation === "copy" ? "Copy" : "Move", completed = job.operation === "copy" ? "copied" : "moved";
-      notify({title:error ? `${action} incomplete` : cancelled ? `${action} cancelled` : `Files ${completed}`,
-        body:`${job.completed.length} ${completed}, ${job.skipped} skipped.` + (error ? " " + error : ""),
-        level:error ? "error" : "info"});
-    } finally { endMove(job.token); this.moveJob = null; }
+    resolveMoveConflict(this, req, cx);
   }
 
   async askUploadConflict(conflict) {
@@ -1097,7 +1023,7 @@ export default class Files extends View {
     this.uploadPrompt?.resolve({choice:"cancel"});
     if (props()?.moveConflict && !this.conflictAnswered) this.conflictChoice("cancel");
     this.closed = true;
-    if (this.moveJob && !this.batchBusy) this.finishMove(null, {}, true); this.document?.close(); if (this.img) exec("rm", ["-rf", parentOf(this.img.abs)]).catch(() => {}); }
+    if (this.moveJob && !this.batchBusy) finishMoveJob(this, null, {}, true); this.document?.close(); if (this.img) exec("rm", ["-rf", parentOf(this.img.abs)]).catch(() => {}); }
 
   rows(prefix, depth, out, t, dark) {
     if (out.length >= TOTAL || depth > 40) return out;
