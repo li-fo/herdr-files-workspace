@@ -60,13 +60,16 @@ export function favorites(view, p) {
   const colors = shared("space.colors") ?? {}, letters = host.layoutOptions?.()?.space_marks === "letter";
   const same = (a, b) => a.kind === b.kind && a.id === b.id;
   const pinned = item => saved.some(value => same(value, item));
-  function toggle(item, cx) {
-    const next = pinned(item) ? saved.filter(value => !same(value, item)) :
-      [...saved, { kind: item.kind, id: item.id, name: item.name, machine: item.machine }];
+  function save(next, cx) {
     const json = JSON.stringify(next);
     localStorage.setItem(key, json);
     setShared(key, json);
     cx.notify();
+  }
+  function toggle(item, cx) {
+    const current = entries(p.seed);
+    save(current.some(v => same(v, item)) ? current.filter(v => !same(v, item)) :
+      [...current, { kind: item.kind, id: item.id, name: item.name, machine: item.machine }], cx);
   }
   const manage = () => openOverlay({ mod: MOD, kind: "dialog", width: 420, height: 460,
     props: { role: "favorite-picker", seed: p.seed ?? [] } });
@@ -76,14 +79,46 @@ export function favorites(view, p) {
     const count = item.counts?.[status] ?? 0;
     const detail = status && Object.keys(statusLabels).filter(k => item.counts?.[k] || k === status)
       .map(k => [statusLabels[k], item.counts?.[k]].filter(Boolean).join(" ")).join(" · ");
-    return h_flex().id(item.kind + "-" + item.id).h(25).flex_none().gap(6).px(6).items_center().rounded(4)
+    const drag = view.favoriteDrag;
+    const target = !picker && drag?.over && same(drag.over, item);
+    return h_flex().relative().id(item.kind + "-" + item.id).h(25).flex_none().gap(6).px(6).items_center().rounded(4)
       .bg(item.active && !picker ? t.selected : t.background).hover(el => el.bg(t.hover))
       .text_color(available ? t.foreground : t.dim).tooltip([item.kind, label, item.id, detail].filter(Boolean).join(" · "))
-      .on_click((_event, cx) => {
-        if (picker) toggle(item, cx);
-        else if (available) run(item.kind === "Space" ? "space.select" : "agent.focus",
-          item.kind === "Space" ? { id: item.id } : { terminal: item.id });
-      }).when(picker, el => el.pl(18).child(h_flex().w(24).flex_none().justify_center()
+      .when(picker, el => el.on_click((_event, cx) => toggle(item, cx)))
+      .when(!picker, el => el.on_mouse_down("left", e => {
+        view.favoriteDrag = { source: item, start: e.position, moved: false };
+      }).on_mouse_move((e, cx) => {
+        const d = view.favoriteDrag;
+        if (!d) return;
+        if (e.pressed_button !== "left") { view.favoriteDrag = null; cx.notify(); return; }
+        if (!d.moved && Math.hypot(e.position.x - d.start.x, e.position.y - d.start.y) < 4) return;
+        d.moved = true;
+        const over = same(d.source, item) ? null : item;
+        const after = e.local_position.y >= 12.5;
+        if (over && d.over && same(d.over, over) && after === d.after || !over && !d.over) return;
+        d.over = over; d.after = after; cx.notify();
+      }).on_mouse_up("left", (e, cx) => {
+        const d = view.favoriteDrag;
+        view.favoriteDrag = null;
+        if (!d) return;
+        if (d.moved && !same(d.source, item)) {
+          const next = entries(p.seed).slice();
+          const from = next.findIndex(v => same(v, d.source));
+          if (from >= 0 && next.some(v => same(v, item))) {
+            const [source] = next.splice(from, 1);
+            const at = next.findIndex(v => same(v, item));
+            next.splice(at + (e.local_position?.y >= 12.5 ? 1 : 0), 0, source);
+            save(next, cx);
+          }
+        } else if (!d.moved && same(d.source, item) && available) {
+          run(item.kind === "Space" ? "space.select" : "agent.focus",
+            item.kind === "Space" ? { id: item.id } : { terminal: item.id });
+        }
+        cx.notify();
+      }))
+      .when(target, el => el.child(div().absolute().left(0).right(0).h(2).bg(t.accent)
+        .when(drag.after, line => line.bottom(0)).when(!drag.after, line => line.top(0))))
+      .when(picker, el => el.pl(18).child(h_flex().w(24).flex_none().justify_center()
         .text_size(19).text_color(pinned(item) ? t.accent : t.muted).child(pinned(item) ? "★" : "☆")))
       .child(favoriteMark(item, colors, letters, t))
       .child(div().flex_1().min_w(0).truncate().child(picker ? item.name : label))
@@ -139,7 +174,9 @@ export function favorites(view, p) {
   };
   return v_flex().size_full().min_h(0).p(4).bg(t.background).text_size(12).text_color(t.foreground)
     .child(h_flex().items_center().child(div().px(6).flex_1().child("Favorites")).child(view.button("manage-favorites", "Edit", manage)))
-    .child(v_flex().id("favorite-list").min_h(0).flex_1().overflow_y_scrollbar().children(saved.map(s => {
+    .child(v_flex().id("favorite-list").min_h(0).flex_1().overflow_y_scrollbar()
+      .on_hover((inside, cx) => { if (!inside && view.favoriteDrag) { view.favoriteDrag = null; cx.notify(); } })
+      .children(saved.map(s => {
       const item = live.find(v => same(v, s));
       return row(item ?? s, Boolean(item));
     })))
