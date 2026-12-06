@@ -67,3 +67,38 @@ fresh.previewMode=true; assert.equal(fresh.fontSize(),15);
 fresh.changeFont("font-reset",fontCx);assert.equal(fresh.fontSize(),14);
 fresh.previewMode=false;assert.equal(fresh.fontSize(),16);
 console.log('PASS pane-local font size, mode-specific defaults and reset');
+
+// Resolve remote reads explicitly so the three interleavings are deterministic.
+function remoteDocument() {
+  const reads = [], tasks = [];
+  const RemoteDoc = vm.runInNewContext(pollSource, {
+    TAB_KEY:'tabs', shared:()=>null, focused:()=>({tab:'t'}), isMoving:()=>false,
+    remoteTextStamp:async()=>'stamp', loadText:()=>new Promise(resolve=>reads.push(resolve)),
+    restoreDraft:(_key, loaded)=>({buffer:{baseRaw:loaded.text,dirty:false},version:loaded.version}),
+    theme:()=>({}), settings:()=>({}), EditorState:{new:()=>({on(){},release(){}})}
+  });
+  const doc = new RemoteDoc();
+  doc.headerToken='remote-test'; doc.info={key:'remote',tab:'t',on:'server',file:'/repo/a.md'};
+  doc.buffer={baseRaw:'original',dirty:false};
+  doc.publishHeader=()=>{}; doc.updateTitle=()=>{};
+  const cx={notify(){},spawn(fn){tasks.push(fn(cx));}};
+  return {doc,cx,reads,tasks};
+}
+for (const action of ['edit','reload','close']) {
+  const {doc,cx,reads,tasks}=remoteDocument();
+  doc.checkDisk(cx); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reads.length,1);
+  if (action==='edit') doc.buffer.dirty=true;
+  if (action==='close') doc.close();
+  if (action==='reload') {
+    doc.reload(cx);
+    reads[1]({text:'manual reload',version:'new'});
+    await tasks[1];
+  }
+  reads[0]({text:'older poll',version:'old'});
+  await tasks[0];
+  assert.equal(doc.buffer.baseRaw,action==='reload'?'manual reload':'original');
+  assert.equal(doc.checking,false);
+  assert.equal(doc.diskStamp,undefined);
+}
+console.log('PASS late SSH poll after edit, manual reload or close');
