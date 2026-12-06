@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+
+// Render the real favorites rows; dispatch GPUI callbacks with an event context.
+const nodes = new Map(), store = new Map(), calls = [];
+function element() {
+  const handlers = {}, childNodes = [];
+  const row = new Proxy({ handlers, childNodes }, {
+    get(target, method) {
+      if (method in target) return target[method];
+      return (...args) => {
+        if (method === "when" && args[0]) args[1](row);
+        if (method === "id") nodes.set(args[0], row);
+        if (method === "child") childNodes.push(args[0]);
+        if (method === "tooltip") target.tip = args[0];
+        if (method.startsWith("on_")) handlers[method] = args.at(-1);
+        return row;
+      };
+    }
+  });
+  return row;
+}
+const seed = [{ kind:"Space", id:"s", name:"S" }, { kind:"Agent", id:"a", name:"A" }];
+const agent = (address, status) => ({ address, status, space:"s" });
+const list = [agent("a","working"), agent("a","working"), agent("b","blocked"), agent("c","done")];
+const context = {
+  div:element, svg:element, h_flex:element, v_flex:element, theme:()=>({}), layout:()=>({}),
+  spaces:()=>[seed[0]], agents:()=>list, shared:()=>null, setShared(){}, host:{}, find(){},
+  localStorage:{getItem:k=>store.get(k), setItem:(k,v)=>store.set(k,v)}, run:(...args)=>calls.push(args)
+};
+const source = fs.readFileSync(new URL("../mods/files-workspace-agents/favorites.js", import.meta.url),"utf8");
+const render = vm.runInNewContext(source.replace(/^import .*;$/gm,"").replace("export function favorites","function favorites")+"\nfavorites",context);
+const view = { button(id,label,click) { const el=element().id(id); el.handlers.click=click; return el; } };
+const cx = {notify(){}};
+function draw(role) { nodes.clear(); render(view,{role,seed}); }
+function event(id, type, y=0) {
+  nodes.get(id).handlers[type]({position:{x:0,y},local_position:{y},pressed_button:"left"},cx);
+}
+function drag(from,to,y) {
+  event(from,"on_mouse_down"); event(to,"on_mouse_move",y); draw(); event(to,"on_mouse_up",y); draw();
+}
+draw();
+assert.match(nodes.get("Space-s").tip,/승인 대기 1 · 완료 1 · 작업 중 1/);
+assert(nodes.get("Space-s").childNodes.some(child=>child.childNodes?.includes("!")));
+list.splice(2,1); draw();
+assert(!nodes.get("Space-s").childNodes.some(child=>child.childNodes?.includes("!")));
+assert.match(nodes.get("Space-s").tip,/완료 1 · 작업 중 1/);
+drag("Space-s","Agent-a",21);
+assert.deepEqual([...nodes.keys()].filter(k=>/^(Space|Agent)-/.test(k)),["Agent-a","Space-s"]);
+event("Space-s","on_mouse_down"); event("Agent-a","on_mouse_move",6);
+nodes.get("favorite-list").handlers.on_hover(false,cx); event("Agent-a","on_mouse_up",6);
+assert.equal(calls.length,0);
+drag("Space-s","Agent-a",6);
+assert.deepEqual([...nodes.keys()].filter(k=>/^(Space|Agent)-/.test(k)),["Space-s","Agent-a"]);
+event("Agent-a","on_mouse_down"); event("Agent-a","on_mouse_up");
+assert.deepEqual(calls.map(c=>c[0]),["agent.focus"]);
+draw("favorite-picker"); assert(nodes.has("Space-s")); assert(!nodes.has("Agent-a"));
+nodes.get("Agent").handlers.click(cx); draw("favorite-picker"); assert(nodes.has("Agent-a"));
+event("Agent-a","on_click"); draw(); assert(!nodes.has("Agent-a"));
+draw("favorite-picker"); event("Agent-a","on_click"); draw(); assert(nodes.has("Agent-a"));
+console.log("PASS favorites tabs, pins, status aggregation, persisted drag order, navigation and cancellation");
