@@ -1,0 +1,20 @@
+{
+  "base": {"options":{"pane_gaps":{"choices":[{"value":"off"},{"value":"4"}],"set":{"4":{"sheet":{"gap":4}}}}}},
+  "existing": {
+    "id":"root","colors":{"ansi4":"#0037DA"},"children":[
+      {"id":"sidebar","children":[{"id":"sidebar-lists","hidden":true}]},
+      {"id":"work-body","children":[{"id":"files","content":{"mod":"files"}},{"id":"main","content":{"pane":{"header":{"content":{"mod":"pane"}}}}},{"id":"fw-agent-group-test"}]}
+    ]
+  },
+  "expected": {
+    "id":"root","colors":{"ansi4":"#0037DA"},"children":[
+      {"id":"sidebar","children":[{"id":"fw-favorites","type":"block","size":{"weight":0.55},"min":76,"content":{"mod":"files-workspace-agents","props":{"role":"favorites"}}},{"id":"sidebar-lists","hidden":true}]},
+      {"id":"work-body","children":[{"id":"files","content":{"mod":"files-workspace"}},{"id":"main","content":{"pane":{"header":{"content":{"mod":"files-workspace-header"}}}}},{"id":"fw-agent-group-test"}]}
+    ],
+    "options":{"pane_gaps":{"choices":[{"value":"off"},{"value":"4"}],"set":{
+      "4":{"work-body":{"gap":4},"fw-agent-group-test":{"gap":4}},
+      "off":{"work-body":{"gap":0},"main":{"content":{"pane":{"gap":0}}},"fw-agent-group-test":{"gap":0}}
+    }}},
+    "link_handlers":["files-workspace"]
+  }
+}

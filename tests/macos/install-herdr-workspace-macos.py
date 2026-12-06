@@ -19,32 +19,7 @@ def write_json(path, value):
     temporary.replace(path)
 
 
-def main():
-    app = Path(os.environ.get('HERDR_APP_HOME', Path.home() / '.config/herdr-app')).resolve()
-    executable = shutil.which('herdr-app')
-    if not executable:
-        raise SystemExit('herdr-app is not on PATH.')
-    if not (app / 'layouts/main.json').is_file():
-        raise SystemExit('Start Herdr once before installing.')
-    os.environ['HERDR_APP_HOME'] = str(app)
-    # Confirm that activation is possible before downloading or changing files.
-    run(executable, 'status')
-    names = ('files-workspace', 'files-workspace-header', 'files-workspace-agents')
-    layout_path = app / 'layouts/files-workspace.json'
-    keys_path = app / 'keys.json'
-    layout = json.loads((layout_path if layout_path.exists() else app / 'layouts/main.json').read_text())
-    keys = json.loads(keys_path.read_text())
-    bindings = {
-        'ctrl-s': 'save', 'cmd-s': 'save',
-        'ctrl-f': 'find', 'cmd-f': 'find',
-        'ctrl-h': 'replace', 'cmd-alt-f': 'replace',
-    }
-    section = keys.setdefault('mod:files-workspace', {})
-    for key, action in bindings.items():
-        command = 'files-workspace.' + action
-        if key in section and section[key] != command:
-            raise SystemExit('Conflicting shortcut: ' + key)
-        section[key] = command
+def migrate_layout(layout, base, version):
     counts = [0, 0]
 
     def connect(node):
@@ -59,7 +34,6 @@ def main():
         for child in node.get('children', []):
             connect(child)
 
-    version = subprocess.check_output([executable, "--version"], text=True).strip().split()[-1]
     if tuple(map(int, version.split("."))) >= (0, 1, 17):
         handlers = layout.setdefault("link_handlers", [])
         if "files-workspace" not in handlers:
@@ -76,7 +50,6 @@ def main():
                 return found
         return None
 
-    base = json.loads((app / 'layouts/main.json').read_text())
     body = find(layout, 'work-body')
     for name in ('pane_gaps', 'sidebar_button', 'space_marks', 'helpers'):
         option = base.get('options', {}).get(name)
@@ -133,6 +106,36 @@ def main():
             wrap(layout)
     if layout.get('colors', {}).get('selection') == '#6699cc55':
         del layout['colors']['selection']
+
+
+def main():
+    app = Path(os.environ.get('HERDR_APP_HOME', Path.home() / '.config/herdr-app')).resolve()
+    executable = shutil.which('herdr-app')
+    if not executable:
+        raise SystemExit('herdr-app is not on PATH.')
+    if not (app / 'layouts/main.json').is_file():
+        raise SystemExit('Start Herdr once before installing.')
+    os.environ['HERDR_APP_HOME'] = str(app)
+    # Confirm that activation is possible before downloading or changing files.
+    run(executable, 'status')
+    names = ('files-workspace', 'files-workspace-header', 'files-workspace-agents')
+    layout_path = app / 'layouts/files-workspace.json'
+    keys_path = app / 'keys.json'
+    layout = json.loads((layout_path if layout_path.exists() else app / 'layouts/main.json').read_text())
+    keys = json.loads(keys_path.read_text())
+    bindings = {
+        'ctrl-s': 'save', 'cmd-s': 'save',
+        'ctrl-f': 'find', 'cmd-f': 'find',
+        'ctrl-h': 'replace', 'cmd-alt-f': 'replace',
+    }
+    section = keys.setdefault('mod:files-workspace', {})
+    for key, action in bindings.items():
+        command = 'files-workspace.' + action
+        if key in section and section[key] != command:
+            raise SystemExit('Conflicting shortcut: ' + key)
+        section[key] = command
+    version = subprocess.check_output([executable, "--version"], text=True).strip().split()[-1]
+    migrate_layout(layout, json.loads((app / 'layouts/main.json').read_text()), version)
     with tempfile.TemporaryDirectory(prefix='herdr-workspace-') as temporary:
         source = Path(temporary) / 'source'
         run('git', 'clone', '--depth', '1', 'https://github.com/li-fo/herdr-files-workspace.git', str(source))
