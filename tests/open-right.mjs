@@ -1,3 +1,4 @@
+import * as formats from "../mods/files-workspace/file-format.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
@@ -8,6 +9,7 @@ const source = fs.readFileSync("mods/files-workspace/main.js", "utf8")
 const splits = [], errors = [];
 let text = "plain text", task;
 const Files = vm.runInNewContext(source + "\nFiles", {
+  ...formats,
   View: class {}, TextBuffer, focused: () => ({pane:"p1", tab:"t1"}),
   loadText: async () => ({text}), run: (_, args) => splits.push(args),
   notify: message => errors.push(message)

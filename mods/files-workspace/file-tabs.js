@@ -1,3 +1,4 @@
+import { IMAGE } from "./file-format.js";
 import { isMoving } from "./file-move.js";
 import { exec, run, shared, setShared, panes, window, notify } from "herdr";
 import { selectBeforeClosing } from "./tab-history.js";
@@ -42,7 +43,7 @@ export function closeDeletedFiles(files, on = null) {
 export async function openFile({ space, on, root, file, projectRoot, line, column, preview = false }) {
   if (isMoving({file,on})) throw new Error("This file is being copied or moved.");
   const key = fileKey(space, on, file);
-  const media = /\.(png|jpe?g|gif|webp|bmp|svg|ico|tiff?|heic|heif|avif)$/i.test(file);
+  const media = IMAGE.test(file);
   const jumpKey = TAB_KEY + ".jump." + key;
   const jump = !media && Number.isSafeInteger(line) && line > 0 ? {line, column} : null;
   const existing = (shared(TAB_KEY) || {})[key];

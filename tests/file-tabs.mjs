@@ -1,9 +1,11 @@
+import * as formats from "../mods/files-workspace/file-format.js";
 import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 const state = new Map(), calls = [], live = [];
 const source = fs.readFileSync('mods/files-workspace/file-tabs.js','utf8').replace(/^import .*;$/gm,'').replaceAll('export ','');
 const api = vm.runInNewContext(source+'\n({openFile,fileKey,tabContext,closeDeletedFileTabs})', {
+  ...formats,
   isMoving:()=>false,shared:k=>state.get(k),setShared:(k,v)=>state.set(k,v),panes:()=>live,window:()=>({platform:'windows'}),
   notify:()=>{},selectBeforeClosing:()=>{},
   run:(...args)=>calls.push(args),exec:async(cmd,args)=>{const info=JSON.parse(args.at(-1));const doc=info.document || info.viewer;assert.equal(state.get('files-workspace.opening-tab')[doc.space].root,doc.root);calls.push([cmd,args]);const tab='tab-'+calls.length;live.push({tab});return {code:0,stdout:JSON.stringify({tab})};}

@@ -1,3 +1,4 @@
+import { IMAGE, PDF, UNSUPPORTED_SPLIT } from "./file-format.js";
 import { resolveLocation } from "./sidebar-location.js";
 import { startMoveJob, resolveMoveConflict, finishMoveJob } from "./move-job.js";
 import { loadText } from "./remote-text.js";
@@ -114,7 +115,7 @@ const T = () => {
 // app folder first, because image() only reads from there, and the formats GPUI can't draw
 // are turned into PNG with sips.
 const MARKDOWN = /\.(md|markdown|mdx)$/i;
-const IMAGE = /\.(png|jpe?g|gif|webp|bmp|svg|ico|tiff?|heic|heif|avif)$/i;
+
 const CONVERT = /\.(ico|tiff?|heic|heif|avif)$/i;
 const PREVIEW_DIR = "data/files-workspace/preview";
 const MAX_IMAGE = 50 * 1024 * 1024;
@@ -1017,7 +1018,7 @@ export default class Files extends View {
       try {
         const image = IMAGE.test(info.file);
         if (!image) {
-          if (/\.(pdf|docx?|xlsx?|pptx?|zip|gz|7z|rar|exe|dll)$/i.test(info.file))
+          if (PDF.test(info.file) || UNSUPPORTED_SPLIT.test(info.file))
             throw new Error("No built-in viewer for this file format.");
           // Validate before splitting. The new pane reads its own current disk snapshot.
           new TextBuffer((await loadText(info)).text);
@@ -1032,7 +1033,7 @@ export default class Files extends View {
   }
 
   openTab(path, cx) {
-    if (/\.pdf$/i.test(path)) {
+    if (PDF.test(path)) {
       if (!this.handoff(path, cx)) notify({ title: "PDF preview unavailable", body: "Configure Preview Plus, or download the PDF and open it in your PDF viewer.", level: "info" });
       return;
     }
