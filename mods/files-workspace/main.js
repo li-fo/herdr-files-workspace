@@ -621,6 +621,10 @@ export default class Files extends View {
     if (!req || req.from !== this.me || req.id === this.lastRequest) return;
     this.lastRequest = req.id;
     setShared(REQUEST, null);
+    this.handleMenuRequest(req, cx);
+  }
+
+  handleMenuRequest(req, cx) {
     if (req.action === "reload") return this.toolbar("reload", cx);
     if (req.action === "open-right") return this.openRight(req, cx);
     if (req.action === "move-choice" && req.operation === "upload") {
@@ -653,53 +657,34 @@ export default class Files extends View {
     }
     cx.spawn(async cx => {
       try {
-        if (action === "copy" || action === "copy-relative") {
-          const copiedPath = action === "copy-relative" ? req.relativePath : path;
-          const r = await exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", copiedPath]);
-          if (r.code !== 0) throw new Error(r.stderr || "Cannot copy the path");
-          notify({ title: T().pathCopied, body: copiedPath, level: "info", timeout: 2500 });
-        } else if (action === "reveal") {
-          const r = await exec("open", ["-R", path]);
-          if (r.code !== 0) throw new Error(r.stderr || "Cannot reveal this item");
-        } else if (action === "download" || action === "download-to") {
-          await this.download(path, name, dir, on, action === "download-to");
-        } else if (action === "paste") {
-          await this.paste(dir ? path : parentOf(path), on);
-        } else if (action === "trash") {
-          if (on || path === this.root || path.split("/").filter(Boolean).length < 2) throw new Error(T().tooDangerous(path));
-          const r = await exec("trash", [path]);
-          if (r.code !== 0) throw new Error((r.stderr || `exit ${r.code}`).trim());
-          notify({ title: T().trashed(name), body: path.replace(home(), "~"), level: "success", timeout: 4000 });
-          closeDeletedFileTabs(path, on, dir);
-          if (this.file && `${this.root}/${this.file}`.startsWith(path)) this.show(null);
-          this.refresh(cx);
-        } else if (action === "create-file" || action === "create-folder") {
-          const target = `${req.folder}/${req.value}`;
-          const r = await exec("sh", ["-c", action === "create-file" ? MAKE_FILE : MAKE_FOLDER, "make", target], { on });
-          if (r.code === 17) throw new Error(T().exists(req.value));
-          if (r.code !== 0) throw new Error((r.stderr || `exit ${r.code}`).trim());
-          notify({ title: T().created(req.value), body: on ? `${on}:${target}` : target.replace(home(), "~"), level: "success", timeout: 3000 });
-          this.reveal(target, action === "create-folder");
-          this.refresh(cx);
-        } else if (action === "rename-yes") {
-          const target = `${parentOf(path)}/${req.value}`;
-          if (target === path) return;
-          const r = await exec("sh", ["-c", MOVE, "move", path, target], { on });
-          if (r.code === 17) throw new Error(T().exists(req.value));
-          if (r.code !== 0) throw new Error((r.stderr || `exit ${r.code}`).trim());
-          notify({ title: T().renamed(name, req.value), body: on ? `${on}:${target}` : target.replace(home(), "~"), level: "success", timeout: 3000 });
-          if (this.file && `${this.root}/${this.file}` === path) this.show(null);
-          this.reveal(target, dir);
-          this.refresh(cx);
-        } else if (action === "delete-yes") {
-          // Never the shown folder itself, the home folder or a root-level path.
-          if (path === this.root || path.split("/").filter(Boolean).length < 2) throw new Error(T().tooDangerous(path));
-          const r = await exec("rm", ["-rf", "--", path], { on });
-          if (r.code !== 0) throw new Error((r.stderr || `exit ${r.code}`).trim());
-          notify({ title: T().deleted(name), body: on ? `${on}:${path}` : path, level: "success", timeout: 4000 });
-          closeDeletedFileTabs(path, on, dir);
-          if (this.file && `${this.root}/${this.file}`.startsWith(path)) this.show(null);
-          this.refresh(cx);
+        switch (action) {
+          case "copy":
+          case "copy-relative":
+            await this.copyMenuPath(req);
+            break;
+          case "reveal": {
+            const r = await exec("open", ["-R", path]);
+            if (r.code !== 0) throw new Error(r.stderr || "Cannot reveal this item");
+            break;
+          }
+          case "download":
+          case "download-to":
+            await this.download(path, name, dir, on, action === "download-to");
+            break;
+          case "paste":
+            await this.paste(dir ? path : parentOf(path), on);
+            break;
+          case "trash":
+          case "delete-yes":
+            await this.deleteMenuItem(req, cx);
+            break;
+          case "create-file":
+          case "create-folder":
+            await this.createMenuItem(req, cx);
+            break;
+          case "rename-yes":
+            await this.renameMenuItem(req, cx);
+            break;
         }
       } catch (e) {
         const what = { download: T().downloadFailed(name), "download-to": T().downloadFailed(name), paste: T().uploadFailed(), "delete-yes": T().deleteFailed(name),
@@ -709,6 +694,53 @@ export default class Files extends View {
       }
       cx.notify();
     });
+  }
+
+  async copyMenuPath(req) {
+    const { action, path } = req;
+    const copiedPath = action === "copy-relative" ? req.relativePath : path;
+    const r = await exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", copiedPath]);
+    if (r.code !== 0) throw new Error(r.stderr || "Cannot copy the path");
+    notify({ title: T().pathCopied, body: copiedPath, level: "info", timeout: 2500 });
+  }
+
+  async createMenuItem(req, cx) {
+    const { action, on } = req;
+    const target = `${req.folder}/${req.value}`;
+    const r = await exec("sh", ["-c", action === "create-file" ? MAKE_FILE : MAKE_FOLDER, "make", target], { on });
+    if (r.code === 17) throw new Error(T().exists(req.value));
+    if (r.code !== 0) throw new Error((r.stderr || `exit ${r.code}`).trim());
+    notify({ title: T().created(req.value), body: on ? `${on}:${target}` : target.replace(home(), "~"), level: "success", timeout: 3000 });
+    this.reveal(target, action === "create-folder");
+    this.refresh(cx);
+  }
+
+  async renameMenuItem(req, cx) {
+    const { path, name, dir, on } = req;
+    const target = `${parentOf(path)}/${req.value}`;
+    if (target === path) return;
+    const r = await exec("sh", ["-c", MOVE, "move", path, target], { on });
+    if (r.code === 17) throw new Error(T().exists(req.value));
+    if (r.code !== 0) throw new Error((r.stderr || `exit ${r.code}`).trim());
+    notify({ title: T().renamed(name, req.value), body: on ? `${on}:${target}` : target.replace(home(), "~"), level: "success", timeout: 3000 });
+    if (this.file && `${this.root}/${this.file}` === path) this.show(null);
+    this.reveal(target, dir);
+    this.refresh(cx);
+  }
+
+  async deleteMenuItem({ action, path, name, dir, on }, cx) {
+    const trash = action === "trash";
+    if ((trash && on) || path === this.root || path.split("/").filter(Boolean).length < 2) {
+      throw new Error(T().tooDangerous(path));
+    }
+    const result = trash ? await exec("trash", [path]) : await exec("rm", ["-rf", "--", path], { on });
+    if (result.code !== 0) throw new Error((result.stderr || `exit ${result.code}`).trim());
+    notify({ title: trash ? T().trashed(name) : T().deleted(name),
+      body: trash ? path.replace(home(), "~") : on ? `${on}:${path}` : path,
+      level: "success", timeout: 4000 });
+    closeDeletedFileTabs(path, on, dir);
+    if (this.file && `${this.root}/${this.file}`.startsWith(path)) this.show(null);
+    this.refresh(cx);
   }
 
   moveItems(req, destination, cx) {

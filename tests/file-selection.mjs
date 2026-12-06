@@ -21,7 +21,7 @@ let overlay, clipboard, task, calls=[], refreshes=0, failedPath=null;
 const closedFiles=[];
 const values=new Map();
 const Files=vm.runInNewContext(source+'\nFiles',{
- props:()=>({}),downloadDirectory:()=>null,View:class {},FileSelection,visibleFiles,selectionRoots,
+ focused:()=>null,props:()=>({}),downloadDirectory:()=>null,View:class {},FileSelection,visibleFiles,selectionRoots,
  shared:k=>values.get(k),setShared:(k,v)=>values.set(k,v),
  openOverlay:x=>overlay=x,notify(){},home:()=>'/home',isWindows:()=>true,relativePath:(p,root)=>p.slice(root.length+1),
  closeDeletedFileTabs:(...args)=>closedFiles.push(args),
