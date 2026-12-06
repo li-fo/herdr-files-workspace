@@ -31,11 +31,24 @@ function entries(seed) {
   return saved === null || saved === undefined ? (seed ?? []) : JSON.parse(saved);
 }
 
+const statusLabels = { blocked: "승인 대기", done: "완료", working: "작업 중", idle: "대기 중" };
 function choices() {
-  const ss = spaces();
+  const ss = spaces(), list = agents();
+  const totals = new Map(), seen = new Set();
+  for (const a of list) {
+    if (seen.has(a.address) || !Object.hasOwn(statusLabels, a.status)) continue;
+    seen.add(a.address);
+    const counts = totals.get(a.space) ?? {};
+    counts[a.status] = (counts[a.status] ?? 0) + 1;
+    totals.set(a.space, counts);
+  }
   return [
-    ...ss.map(s => ({ kind: "Space", id: s.id, name: s.name, machine: s.machine || "This computer", active: s.active })),
-    ...agents().map(a => ({ kind: "Agent", id: a.address, name: a.title || a.space_name || a.address,
+    ...ss.map(s => {
+      const counts = totals.get(s.id) ?? {};
+      const status = Object.keys(statusLabels).find(k => counts[k] || s.status === k);
+      return { kind: "Space", id: s.id, name: s.name, machine: s.machine || "This computer", active: s.active, counts, status };
+    }),
+    ...list.map(a => ({ kind: "Agent", id: a.address, name: a.title || a.space_name || a.address,
       machine: ss.find(s => s.id === a.space)?.machine || "This computer", program: a.program, status: a.status }))
   ];
 }
@@ -59,9 +72,13 @@ export function favorites(view, p) {
     props: { role: "favorite-picker", seed: p.seed ?? [] } });
   const row = (item, available) => {
     const label = item.name + " · " + item.machine;
+    const status = available && !picker && item.status;
+    const count = item.counts?.[status] ?? 0;
+    const detail = status && Object.keys(statusLabels).filter(k => item.counts?.[k] || k === status)
+      .map(k => [statusLabels[k], item.counts?.[k]].filter(Boolean).join(" ")).join(" · ");
     return h_flex().id(item.kind + "-" + item.id).h(25).flex_none().gap(6).px(6).items_center().rounded(4)
       .bg(item.active && !picker ? t.selected : t.background).hover(el => el.bg(t.hover))
-      .text_color(available ? t.foreground : t.dim).tooltip(item.kind + " · " + label + " · " + item.id)
+      .text_color(available ? t.foreground : t.dim).tooltip([item.kind, label, item.id, detail].filter(Boolean).join(" · "))
       .on_click((_event, cx) => {
         if (picker) toggle(item, cx);
         else if (available) run(item.kind === "Space" ? "space.select" : "agent.focus",
@@ -70,6 +87,9 @@ export function favorites(view, p) {
         .text_size(19).text_color(pinned(item) ? t.accent : t.muted).child(pinned(item) ? "★" : "☆")))
       .child(favoriteMark(item, colors, letters, t))
       .child(div().flex_1().min_w(0).truncate().child(picker ? item.name : label))
+      .when(status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+      .when(status === "blocked" || status === "done", el => el.child(div().flex_none().text_color(t[status]).child(statusLabels[status])))
+      .when(count > 1 && status !== "idle", el => el.child(div().flex_none().text_color(t[status]).child(String(count))))
       .when(!available, el => el.child("Offline"));
   };
   if (picker) {
