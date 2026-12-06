@@ -66,21 +66,41 @@ export function favorites(view, p) {
         if (picker) toggle(item, cx);
         else if (available) run(item.kind === "Space" ? "space.select" : "agent.focus",
           item.kind === "Space" ? { id: item.id } : { terminal: item.id });
-      }).when(picker, el => el.child(pinned(item) ? "★" : "☆"))
+      }).when(picker, el => el.pl(18).child(h_flex().w(24).flex_none().justify_center()
+        .text_size(19).text_color(pinned(item) ? t.accent : t.muted).child(pinned(item) ? "★" : "☆")))
       .child(favoriteMark(item, colors, letters, t))
-      .child(div().flex_1().min_w(0).truncate().child(label))
+      .child(div().flex_1().min_w(0).truncate().child(picker ? item.name : label))
       .when(!available, el => el.child("Offline"));
   };
   if (picker) {
     const kind = view.favoriteKind ?? "Space";
     const items = live.concat(saved.filter(s => !live.some(v => same(s, v))));
+    const groups = new Map();
+    for (const item of items.filter(i => i.kind === kind)) {
+      if (!groups.has(item.machine)) groups.set(item.machine, []);
+      groups.get(item.machine).push(item);
+    }
+    const folded = view.foldedFavoriteGroups ??= new Set();
+    const rows = [];
+    for (const [machine, members] of groups) {
+      const id = JSON.stringify([kind, machine]);
+      const closed = folded.has(id);
+      rows.push(h_flex().id("favorite-group-" + id).h(28).flex_none().px(6).gap(6)
+        .items_center().rounded(4).cursor_pointer().hover(el => el.bg(t.hover))
+        .on_click((_e, eventCx) => {
+          if (closed) folded.delete(id);
+          else folded.add(id);
+          eventCx.notify();
+        }).child(closed ? "▸" : "▾").child(machine));
+      if (!closed) rows.push(...members.map(i => row(i, live.some(v => same(v, i)))));
+    }
     return v_flex().size_full().bg(t.background).p(12).text_color(t.foreground)
       .child(h_flex().items_center().child(div().flex_1().child("Manage favorites"))
         .child(view.button("done", "Done", () => closeOverlay(p.overlay))))
       .child(h_flex().children(["Space", "Agent"].map(k => view.button(k, (kind === k ? "● " : "") + k + "s",
         cx => { view.favoriteKind = k; cx.notify(); }))))
       .child(v_flex().id("favorite-choices").min_h(0).flex_1().overflow_y_scrollbar()
-        .children(items.filter(i => i.kind === kind).map(i => row(i, live.some(v => same(v, i))))));
+        .children(rows));
   }
   const sidebar = find(root, "sidebar");
   if (sidebar?.size?.px < 100) return view.button("favorites", "★", manage);
