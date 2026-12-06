@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { favoriteChoices } from "../mods/files-workspace-agents/favorite-state.js";
+
+const peachSpace = { id: "peach", name: "peachCut-linux", tabs: [{ id: "tab", named: true, name: "Build" }] };
+const remoteAgent = { space: "peach", address: "frontend/t9", title: "frontend@hades: ~/dev/peachCut-pr" };
+const favoriteName = overrides => favoriteChoices([peachSpace], [{ ...remoteAgent, ...overrides }]).at(-1).name;
+assert.equal(favoriteName({}), "peachCut-linux");
+assert.equal(favoriteName({ title: remoteAgent.address }), "peachCut-linux");
+assert.equal(favoriteName({ tab: "tab" }), "Build");
+assert.equal(favoriteName({ title: "Review" }), "Review");
 
 // Render the real favorites rows; dispatch GPUI callbacks with an event context.
 const nodes = new Map(), store = new Map(), calls = [];

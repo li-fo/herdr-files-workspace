@@ -14,8 +14,16 @@ export function favoriteChoices(ss, list) {
       const status = Object.keys(statusLabels).find(k => counts[k] || s.status === k);
       return { kind: "Space", id: s.id, name: s.name, machine: s.machine || "This computer", active: s.active, counts, status };
     }),
-    ...list.map(a => ({ kind: "Agent", id: a.address, name: a.title || a.space_name || a.address,
-      machine: ss.find(s => s.id === a.space)?.machine || "This computer", program: a.program, status: a.status }))
+    ...list.map(a => {
+      const space = ss.find(s => s.id === a.space);
+      const tab = space?.tabs?.find(t => t.id === a.tab);
+      const title = a.title?.trim();
+      const pathTitle = /^(?:[^\s@]+@[^\s:]+:\s*|~[\\/]|[\\/]|[a-z]:[\\/])/i.test(title ?? "");
+      const name = (tab?.named && tab.name) || (!pathTitle && title !== a.address && title)
+        || space?.name || a.space_name || a.program?.name || a.address;
+      return { kind: "Agent", id: a.address, name, machine: space?.machine || "This computer",
+        program: a.program, status: a.status };
+    })
   ];
 }
 
