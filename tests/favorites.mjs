@@ -4,6 +4,8 @@ import vm from "node:vm";
 
 // Render the real favorites rows; dispatch GPUI callbacks with an event context.
 const nodes = new Map(), store = new Map(), calls = [];
+const pickerStore = new Map(), sharedStore = new Map();
+let local = store;
 function element() {
   const handlers = {}, childNodes = [];
   const row = new Proxy({ handlers, childNodes }, {
@@ -27,14 +29,14 @@ const list = [agent("a","working"), agent("a","working"), agent("b","blocked"), 
 const context = {
   ...await import("../mods/files-workspace-agents/favorite-state.js"),
   div:element, svg:element, h_flex:element, v_flex:element, theme:()=>({}), layout:()=>({}),
-  spaces:()=>[seed[0]], agents:()=>list, shared:()=>null, setShared(){}, host:{}, find(){},
-  localStorage:{getItem:k=>store.get(k), setItem:(k,v)=>store.set(k,v)}, run:(...args)=>calls.push(args)
+  spaces:()=>[seed[0]], agents:()=>list, shared:k=>sharedStore.get(k), setShared:(k,v)=>sharedStore.set(k,v), host:{}, find(){},
+  localStorage:{getItem:k=>local.get(k), setItem:(k,v)=>local.set(k,v)}, run:(...args)=>calls.push(args)
 };
 const source = fs.readFileSync(new URL("../mods/files-workspace-agents/favorites.js", import.meta.url),"utf8");
 const render = vm.runInNewContext(source.replace(/^import .*;$/gm,"").replace("export function favorites","function favorites")+"\nfavorites",context);
 const view = { button(id,label,click) { const el=element().id(id); el.handlers.click=click; return el; } };
 const cx = {notify(){}};
-function draw(role) { nodes.clear(); render(view,{role,seed}); }
+function draw(role) { local = role === "favorite-picker" ? pickerStore : store; nodes.clear(); render(view,{role,seed}); }
 function event(id, type, y=0) {
   nodes.get(id).handlers[type]({position:{x:0,y},local_position:{y},pressed_button:"left"},cx);
 }
@@ -60,4 +62,6 @@ draw("favorite-picker"); assert(nodes.has("Space-s")); assert(!nodes.has("Agent-
 nodes.get("Agent").handlers.click(cx); draw("favorite-picker"); assert(nodes.has("Agent-a"));
 event("Agent-a","on_click"); draw(); assert(!nodes.has("Agent-a"));
 draw("favorite-picker"); event("Agent-a","on_click"); draw(); assert(nodes.has("Agent-a"));
+draw("favorite-picker"); event("Agent-c","on_click"); draw(); assert(nodes.has("Agent-c"));
+sharedStore.clear(); draw(); assert(nodes.has("Agent-c"), "sidebar retains picker additions after shared state resets");
 console.log("PASS favorites tabs, pins, status aggregation, persisted drag order, navigation and cancellation");

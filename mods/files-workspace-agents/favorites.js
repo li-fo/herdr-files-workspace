@@ -27,15 +27,18 @@ function favoriteMark(item, colors, letters, t) {
   return mark.h(18).rounded(5).bg(letterColors[color] ?? fill).text_size(10.5).font_bold()
     .text_color(luminance > 0.18 ? "#1b1b1b" : "#ffffff").child(first.toUpperCase());
 }
-function entries(seed) {
-  const saved = localStorage.getItem(key);
+function entries(seed, persistSidebar = false) {
+  const current = shared(key);
+  const local = localStorage.getItem(key);
+  // The picker and sidebar have different props and therefore different storage.
+  if (persistSidebar && current != null && current !== local) localStorage.setItem(key, current);
+  const saved = current ?? local;
   return saved === null || saved === undefined ? (seed ?? []) : JSON.parse(saved);
 }
 
 export function favorites(view, p) {
   const t = theme(), root = layout(), picker = p.role === "favorite-picker";
-  shared(key);
-  const saved = entries(p.seed), live = favoriteChoices(spaces(), agents());
+  const saved = entries(p.seed, !picker), live = favoriteChoices(spaces(), agents());
   const colors = shared("space.colors") ?? {}, letters = host.layoutOptions?.()?.space_marks === "letter";
   const pinned = item => saved.some(value => sameFavorite(value, item));
   function save(next, cx) {
@@ -50,7 +53,7 @@ export function favorites(view, p) {
       [...current, { kind: item.kind, id: item.id, name: item.name, machine: item.machine }], cx);
   }
   const manage = () => openOverlay({ mod: MOD, kind: "dialog", width: 420, height: 460,
-    props: { role: "favorite-picker", seed: p.seed ?? [] } });
+    props: { role: "favorite-picker", seed: saved } });
   const row = (item, available) => {
     const label = item.name + " · " + item.machine;
     const status = available && !picker && item.status;
