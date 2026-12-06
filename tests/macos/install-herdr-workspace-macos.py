@@ -108,6 +108,15 @@ def main():
         for child in node.get('children', []):
             connect_agent_gaps(child)
     connect_agent_gaps(layout)
+    sidebar = find(layout, 'sidebar')
+    if sidebar and find(sidebar, 'fw-favorites') is None:
+        for index, child in enumerate(sidebar.get('children', [])):
+            if child.get('id') == 'sidebar-lists':
+                sidebar['children'].insert(index, {
+                    'id': 'fw-favorites', 'type': 'block', 'size': {'weight': 0.55}, 'min': 76,
+                    'content': {'mod': 'files-workspace-agents', 'props': {'role': 'favorites'}},
+                })
+                break
     tabs, main_view = find(layout, 'tabs'), find(layout, 'main')
     if (tabs and main_view and tabs.get('content', {}).get('mod') in ('tabs', 'sheet-tabs', 'files-workspace-agents')
             and main_view.get('content', {}).get('tab') == 'active'):

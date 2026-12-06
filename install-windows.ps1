@@ -133,6 +133,16 @@ function Connect-AgentGaps($node) {
 }
 Connect-AgentGaps $layout
 $sidePanel = Find-WorkspaceNode $layout 'panel'
+$sidebar = Find-WorkspaceNode $layout 'sidebar'
+if ($sidebar -and !(Find-WorkspaceNode $sidebar 'fw-favorites')) {
+    $sidebar.children = @(foreach ($child in $sidebar.children) {
+        if ($child.id -eq 'sidebar-lists') {
+            [pscustomobject]@{id='fw-favorites';type='block';size=@{weight=0.55};min=76;
+                content=@{mod='files-workspace-agents';props=@{role='favorites'}}}
+        }
+        $child
+    })
+}
 # Let the shared Files/Changes panel shrink below the stock layout's minimum.
 if ($sidePanel -and $sidePanel.min -eq 280 -and (Find-WorkspaceNode $sidePanel 'files')) {
     $sidePanel.min = 160

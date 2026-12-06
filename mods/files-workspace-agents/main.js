@@ -3,6 +3,7 @@ import * as host from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, spaces, props, theme, shared, setShared, run, closeOverlay, nextCommand, terminals, panes, openOverlay } from "herdr";
 import Tabs from "./tabs.js";
+import { favorites } from "./favorites.js";
 import { KEY, MOD, state, leaves } from "./split.js";
 import { choose, showSplit, showNormal, closeSplit, request, applyRequest, resetRequests } from "./actions.js";
 
@@ -45,6 +46,7 @@ export default class AgentWorkspace extends Tabs {
   render(cx) {
     if (this.checkOnly) return div();
     const p = props() || {}, role = p.role;
+    if (role === "favorites" || role === "favorite-picker") return favorites(this, p, cx);
     if (role === "view-settings") {
       const keep = shared(KEY + ".keep-on-space-change") === true;
       return v_flex().size_full().p(7).bg(theme().popover).text_size(13)
