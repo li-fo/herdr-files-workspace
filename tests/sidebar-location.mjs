@@ -1,10 +1,12 @@
-import fs from 'node:fs';
-import vm from 'node:vm';
 import assert from 'node:assert/strict';
-const src=fs.readFileSync('mods/files-workspace/main.js','utf8');
+import {resolveLocation} from '../mods/files-workspace/sidebar-location.js';
+function reader(inputs) {
+  const pins = new Map();
+  return () => resolveLocation(pins, inputs);
+}
 let active={id:'dgx/space',active:true,machine:'dgx',folder:'/repo'};
 let focus={tab:'terminal',pane:'terminal',cwd:'/repo'};
-const location=vm.runInNewContext(src.slice(src.indexOf('const browseLocations ='),src.indexOf('const key ='))+'\nlocation',{
+const location=reader({
  props:()=>({}),spaces:()=>[active],focused:()=>focus,panes:()=>[{pane:'terminal',cwd:focus.cwd,program:focus.program}],isWindows:()=>false,
  tabContext:tab=>tab==='editor'?{root:'/repo/docs/tmp',on:'dgx'}:null
 });
@@ -31,7 +33,7 @@ assert.equal(location().on,'other-host');
 
 let windowsAgent=false;
 let windowsCwd='F:\\test\\test-sub';
-const windowsLocation=vm.runInNewContext(src.slice(src.indexOf('const browseLocations ='),src.indexOf('const key ='))+'\nlocation',{
+const windowsLocation=reader({
  props:()=>({}),spaces:()=>[{id:'win',active:true,machine:null,folder:'F:\\test\\test-sub'}],
  focused:()=>({tab:'t',pane:'p',cwd:windowsCwd}),panes:()=>[{pane:'p',cwd:windowsCwd,program:{agent:windowsAgent}}],isWindows:()=>true,tabContext:()=>null
 });
@@ -48,7 +50,7 @@ console.log('PASS pinned roots across parent/sibling cd, new terminals, Space ro
 
 // A restored Space starts with its configured home before terminal cwd arrives.
 let startupCwd=null, startupFolder='C:\\Users\\pgh';
-const startupLocation=vm.runInNewContext(src.slice(src.indexOf('const browseLocations ='),src.indexOf('const key ='))+'\nlocation',{
+const startupLocation=reader({
  props:()=>({}),spaces:()=>[{id:'startup',active:true,machine:null,folder:startupFolder}],
  focused:()=>({tab:'t',pane:'p',cwd:startupCwd}),panes:()=>[{pane:'p',cwd:startupCwd,program:{agent:startupCwd==='F:\\dev'}}],
  isWindows:()=>true,home:()=> 'C:\\Users\\pgh',tabContext:()=>null
@@ -60,7 +62,7 @@ startupCwd='C:\\Users\\pgh';assert.equal(startupLocation().cwd,'F:/dev');
 startupCwd='F:\\';assert.equal(startupLocation().cwd,'F:/dev');
 // Home is not a project boundary, including projects stored inside home.
 let nestedCwd=null;
-const nestedLocation=vm.runInNewContext(src.slice(src.indexOf('const browseLocations ='),src.indexOf('const key ='))+'\nlocation',{
+const nestedLocation=reader({
  props:()=>({}),spaces:()=>[{id:'nested-start',active:true,machine:null,folder:'C:/Users/pgh'}],
  focused:()=>({tab:'t',pane:'p',cwd:nestedCwd}),panes:()=>[{pane:'p',cwd:nestedCwd,program:{agent:nestedCwd==='C:/Users/pgh/dev/test'}}],
  isWindows:()=>true,home:()=> 'C:/Users/pgh',tabContext:()=>null
@@ -104,7 +106,7 @@ const remote={id:'work',active:true,machine:'frontend',folder:'/home/user/dev/ai
 const background={pane:'agent',tab:'project',cwd:'/home/user/dev/agents-feedback-hub',program:{agent:true}};
 const shell={pane:'shell',tab:'shell',cwd:'/home/user'};
 const available=[{...background,tab:'other-space',cwd:'/wrong'},shell];
-const resolveRoot=vm.runInNewContext(src.slice(src.indexOf('const browseLocations ='),src.indexOf('const key ='))+'\nlocation',{
+const resolveRoot=reader({
  props:()=>({}),spaces:()=>[remote],focused:()=>shell,panes:()=>available,isWindows:()=>false,tabContext:()=>null});
 assert.equal(resolveRoot().cwd,remote.folder);
 available.push(background);
