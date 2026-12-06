@@ -35,10 +35,14 @@ function element() {
 const seed = [{ kind:"Space", id:"s", name:"S" }, { kind:"Agent", id:"a", name:"A" }];
 const agent = (address, status) => ({ address, status, space:"s" });
 const list = [agent("a","working"), agent("a","working"), agent("b","blocked"), agent("c","done")];
+list.push(agent("helper","blocked"), agent("d","idle"));
+const snapshot = items => favoriteChoices(seed.slice(0,1), items, [{address:"helper",parent:"a"}])[0].members;
+assert.deepEqual(snapshot(list).map(a => a.id), ["a","b","c","d"]);
+assert.deepEqual(snapshot([...list].reverse().map(a => ({...a,status:"done"}))).map(a => a.id), ["a","b","c","d"]);
 const context = {
   ...await import("../mods/files-workspace-agents/favorite-state.js"),
   div:element, svg:element, h_flex:element, v_flex:element, theme:()=>({}), layout:()=>({}),
-  spaces:()=>[seed[0]], agents:()=>list, shared:k=>sharedStore.get(k), setShared:(k,v)=>sharedStore.set(k,v), host:{}, find(){},
+  spaces:()=>[seed[0]], agents:()=>list, shared:k=>sharedStore.get(k), setShared:(k,v)=>sharedStore.set(k,v), host:{terminals:()=>[{address:"helper",parent:"a"}]}, find(){},
   localStorage:{getItem:k=>local.get(k), setItem:(k,v)=>local.set(k,v)}, run:(...args)=>calls.push(args)
 };
 const source = fs.readFileSync(new URL("../mods/files-workspace-agents/favorites.js", import.meta.url),"utf8");
@@ -53,10 +57,10 @@ function drag(from,to,y) {
   event(from,"on_mouse_down"); event(to,"on_mouse_move",y); draw(); event(to,"on_mouse_up",y); draw();
 }
 draw();
-assert.equal(nodes.get("Space-s").tip,"S · This computer · 승인 대기 1 · 완료 1 · 작업 중 1 · s");
-assert(nodes.get("Space-s").childNodes.some(child=>child.childNodes?.includes("!")));
+assert.equal(nodes.get("Space-s").tip,"S · This computer · 승인 대기 1 · 완료 1 · 작업 중 1 · 대기 중 1 · s");
+assert.match(nodes.get("favorite-status-s-b").tip, /승인 대기$/);
 list.splice(2,1); draw();
-assert(!nodes.get("Space-s").childNodes.some(child=>child.childNodes?.includes("!")));
+assert(!nodes.has("favorite-status-s-b"));
 assert.match(nodes.get("Space-s").tip,/완료 1 · 작업 중 1/);
 drag("Space-s","Agent-a",21);
 assert.deepEqual([...nodes.keys()].filter(k=>/^(Space|Agent)-/.test(k)),["Agent-a","Space-s"]);

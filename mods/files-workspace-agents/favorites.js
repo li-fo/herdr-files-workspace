@@ -38,7 +38,7 @@ function entries(seed, persistSidebar = false) {
 
 export function favorites(view, p) {
   const t = theme(), root = layout(), picker = p.role === "favorite-picker";
-  const saved = entries(p.seed, !picker), live = favoriteChoices(spaces(), agents());
+  const saved = entries(p.seed, !picker), live = favoriteChoices(spaces(), agents(), host.terminals?.() ?? []);
   const colors = shared("space.colors") ?? {}, letters = host.layoutOptions?.()?.space_marks === "letter";
   const pinned = item => saved.some(value => sameFavorite(value, item));
   function save(next, cx) {
@@ -56,10 +56,9 @@ export function favorites(view, p) {
     props: { role: "favorite-picker", seed: saved } });
   const row = (item, available) => {
     const label = item.name + " · " + item.machine;
-    const status = available && !picker && item.status;
-    const count = item.counts?.[status] ?? 0;
-    const detail = status && Object.keys(statusLabels).filter(k => item.counts?.[k] || k === status)
-      .map(k => [statusLabels[k], item.counts?.[k]].filter(Boolean).join(" ")).join(" · ");
+    const members = available && !picker ? item.members ?? [item] : [];
+    const detail = item.counts ? Object.keys(statusLabels).filter(k => item.counts[k])
+      .map(k => statusLabels[k] + " " + item.counts[k]).join(" · ") : statusLabels[item.status];
     const drag = view.favoriteDrag;
     const target = !picker && drag?.over && sameFavorite(drag.over, item);
     return h_flex().relative().id(item.kind + "-" + item.id).h(25).flex_none().gap(6).px(6).items_center().rounded(4)
@@ -99,14 +98,15 @@ export function favorites(view, p) {
         .text_size(19).text_color(pinned(item) ? t.accent : t.muted).child(pinned(item) ? "★" : "☆")))
       .child(favoriteMark(item, colors, letters, t))
       .child(div().flex_1().min_w(0).truncate().child(picker ? item.name : label))
-      .when(status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-      .when(status === "blocked", el => el.child(h_flex().h(18).px(4).flex_none().items_center().justify_center()
-        .rounded(5).bg(t.blocked + "26").text_color(t.blocked).text_size(10.5).font_semibold().child("!")))
-      .when(status === "done" || (status === "idle" && item.kind === "Agent"), el => el.child(
-        h_flex().w(14).flex_none().items_center().justify_center().child(status === "done"
-          ? div().size(7).rounded_full().bg(t.done)
-          : div().size(7).rounded_full().border(1.5).border_color(t.idle ?? t.dim))))
-      .when(count > 1 && status !== "idle", el => el.child(div().flex_none().text_color(t[status]).child(String(count))))
+      .children(members.filter(m => statusLabels[m.status]).map(m => {
+        const title = [...new Set([m.program?.name, m.name].filter(Boolean))].join(" · ");
+        return h_flex().id("favorite-status-" + item.id + "-" + m.id).w(14).flex_none().justify_center().items_center()
+          .tooltip(title + " · " + statusLabels[m.status])
+          .when(m.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900)))
+          .when(m.status === "blocked", el => el.child(div().text_color(t.blocked).font_semibold().child("!")))
+          .when(m.status === "done", el => el.child(div().size(7).rounded_full().bg(t.done)))
+          .when(m.status === "idle", el => el.child(div().size(7).rounded_full().border(1.5).border_color(t.idle ?? t.dim)));
+      }))
       .when(!available, el => el.child("Offline"));
   };
   if (picker) {
