@@ -99,7 +99,7 @@ export class SelectionHandoff {
       try {
         const submit = guard => exec("hc", ["send", "--json", ...guard, "--", a.id, message], {timeout:120000});
         let result = await submit(["--if", "idle"]);
-        if (result.code !== 0 && this.recipients().find(agent => agent.id === a.id)?.status === "done") {
+        if (result.code !== 0 && ready(this.recipients().find(agent => agent.id === a.id))) {
           // Older cores accept only idle/working as guards. Retry only an explicit no-input refusal.
           const refused = [result.stderr, result.stdout].some(output => {
             try {

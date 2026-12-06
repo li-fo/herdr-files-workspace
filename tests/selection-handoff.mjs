@@ -6,6 +6,7 @@ import { favoriteChoices } from "../mods/files-workspace-agents/favorite-state.j
 const source = fs.readFileSync(new URL("../mods/files-workspace-agents/selection-handoff.js", import.meta.url), "utf8");
 const calls = [], messages = [];
 const opened = [];
+const responses = [];
 let active = {terminal:"t1",selection:null};
 let pending, status = "idle", clipboard = "";
 const address = "mini01/t7", text = "line one\n\n  line two";
@@ -16,7 +17,7 @@ const Handoff = vm.runInNewContext(source.replace(/^import .*;$/gm,"").replace("
   spaces:()=>[{id:"mac",name:"peachCut-Mac"},{id:"win",name:"peachCut-Win"}], shared:()=>null, terminals:()=>[],
   agents:()=>[{address,space:"mac",status},{address:"t1",space:"win",status:"idle",program:{name:"Codex"}}],
   notify:n=>messages.push(n), closeOverlay:id=>calls.push(id),
-  exec:async (_,args)=>{ calls.push([...args]); return {code:0,stdout:'{"started":true}'}; }
+  exec:async (_,args)=>{ calls.push([...args]); return responses.shift() ?? {code:0,stdout:'{"started":true}'}; }
 });
 clipboard = text;
 const menu = new Handoff({}, {target:{terminal:"t1"}}, {...cx,focus_handle:()=>({focus(){}})});
@@ -35,4 +36,17 @@ status = "working"; draft.send(cx); assert.equal(calls.length,0);
 status = "idle"; draft.send(cx); draft.send(cx); await pending;
 assert.deepEqual(calls,[["send","--json","--if","idle","--",address,"From: peachCut-Win · Codex · This computer · t1\n\n"+text],"dialog"]);
 assert.equal(messages.length,1);
+for (const [hint, retry] of [["nothing was typed", true], ["submission uncertain", false]]) {
+  const next = new Handoff({}, {role:"selection-handoff",source:"t1",overlay:"dialog"},cx);
+  next.target = address;
+  calls.length = 0;
+  responses.push({code:1,stderr:JSON.stringify({error:{kind:"status_mismatch",hint,message:"t7 is done, not idle"}})});
+  next.send(cx);
+  await pending;
+  assert.equal(calls.filter(Array.isArray).length,retry ? 2 : 1);
+  if (retry) {
+    assert.deepEqual(calls[1],["send","--json","--",address,calls[0].at(-1)]);
+    assert.equal(calls[2],"dialog");
+  } else assert(next.error);
+}
 console.log("PASS handoff recipient, multiline text, status recheck and duplicate submission");
