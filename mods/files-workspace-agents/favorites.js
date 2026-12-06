@@ -18,13 +18,13 @@ function choices() {
   ];
 }
 
-export function favorites(view, p, cx) {
+export function favorites(view, p) {
   const t = theme(), root = layout(), picker = p.role === "favorite-picker";
   shared(key);
   const saved = entries(p.seed), live = choices();
   const same = (a, b) => a.kind === b.kind && a.id === b.id;
   const pinned = item => saved.some(value => same(value, item));
-  function toggle(item) {
+  function toggle(item, cx) {
     const next = pinned(item) ? saved.filter(value => !same(value, item)) :
       [...saved, { kind: item.kind, id: item.id, name: item.name, machine: item.machine }];
     const json = JSON.stringify(next);
@@ -39,8 +39,8 @@ export function favorites(view, p, cx) {
     return h_flex().id(item.kind + "-" + item.id).h(25).flex_none().gap(6).px(6).items_center().rounded(4)
       .bg(item.active && !picker ? t.selected : t.background).hover(el => el.bg(t.hover))
       .text_color(available ? t.foreground : t.dim).tooltip(item.kind + " · " + label + " · " + item.id)
-      .on_click(() => {
-        if (picker) toggle(item);
+      .on_click((_event, cx) => {
+        if (picker) toggle(item, cx);
         else if (available) run(item.kind === "Space" ? "space.select" : "agent.focus",
           item.kind === "Space" ? { id: item.id } : { terminal: item.id });
       }).child(picker ? (pinned(item) ? "★" : "☆") : (item.kind === "Space" ? "◇" : "●"))
@@ -54,7 +54,7 @@ export function favorites(view, p, cx) {
       .child(h_flex().items_center().child(div().flex_1().child("Manage favorites"))
         .child(view.button("done", "Done", () => closeOverlay(p.overlay))))
       .child(h_flex().children(["Space", "Agent"].map(k => view.button(k, (kind === k ? "● " : "") + k + "s",
-        () => { view.favoriteKind = k; cx.notify(); }))))
+        cx => { view.favoriteKind = k; cx.notify(); }))))
       .child(v_flex().id("favorite-choices").min_h(0).flex_1().overflow_y_scrollbar()
         .children(items.filter(i => i.kind === kind).map(i => row(i, live.some(v => same(v, i))))));
   }

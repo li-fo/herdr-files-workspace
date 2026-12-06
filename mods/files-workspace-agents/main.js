@@ -46,7 +46,7 @@ export default class AgentWorkspace extends Tabs {
   render(cx) {
     if (this.checkOnly) return div();
     const p = props() || {}, role = p.role;
-    if (role === "favorites" || role === "favorite-picker") return favorites(this, p, cx);
+    if (role === "favorites" || role === "favorite-picker") return favorites(this, p);
     if (role === "view-settings") {
       const keep = shared(KEY + ".keep-on-space-change") === true;
       return v_flex().size_full().p(7).bg(theme().popover).text_size(13)
