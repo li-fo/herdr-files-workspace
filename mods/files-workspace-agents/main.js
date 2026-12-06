@@ -2,6 +2,7 @@ import { div, svg } from "gpui-kit";
 import * as host from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, spaces, props, theme, shared, setShared, run, closeOverlay, nextCommand, terminals, panes, openOverlay } from "herdr";
+import { SelectionHandoff } from "./selection-handoff.js";
 import Tabs from "./tabs.js";
 import { favorites } from "./favorites.js";
 import { KEY, MOD, state, leaves } from "./split.js";
@@ -11,6 +12,11 @@ export default class AgentWorkspace extends Tabs {
   init(_props, cx) {
     this.checkOnly = typeof host !== "undefined" && host.checking?.() === true;
     if (this.checkOnly) return;
+    const p = props() || {};
+    if (p.tab === "pane" && p.target?.terminal || p.role === "selection-handoff") {
+      this.handoff = new SelectionHandoff(this, p, cx);
+      return;
+    }
     if (!props()?.role || props().role === "tabs") {
       super.init();
       setShared(KEY + ".keep-on-space-change", localStorage.getItem("keep-on-space-change") === "true");
@@ -35,7 +41,7 @@ export default class AgentWorkspace extends Tabs {
     this.picks = [];
     this.axis = "row";
   }
-  close() { this.scroll?.release(); }
+  close() { this.handoff?.input?.release(); this.scroll?.release(); }
   button(id, text, action, enabled = true) {
     const t = theme();
     return div().id(id).px(8).py(5).rounded(5).flex_none().cursor_pointer()
@@ -45,6 +51,7 @@ export default class AgentWorkspace extends Tabs {
   }
   render(cx) {
     if (this.checkOnly) return div();
+    if (this.handoff) return this.handoff.render(cx);
     const p = props() || {}, role = p.role;
     if (role === "favorites" || role === "favorite-picker") return favorites(this, p);
     if (role === "view-settings") {

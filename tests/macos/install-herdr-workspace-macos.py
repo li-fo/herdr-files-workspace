@@ -34,6 +34,8 @@ def migrate_layout(layout, base, version):
         for child in node.get('children', []):
             connect(child)
 
+    if tuple(map(int, version.split("."))) >= (0, 1, 20) and layout.get("terminal_menu") in (None, "menu", "files-workspace-agents"):
+        layout["terminal_menu"] = "files-workspace-agents"
     if tuple(map(int, version.split("."))) >= (0, 1, 17):
         handlers = layout.setdefault("link_handlers", [])
         if "files-workspace" not in handlers:

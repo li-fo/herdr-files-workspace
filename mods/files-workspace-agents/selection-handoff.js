@@ -1,0 +1,124 @@
+// Pane actions follow Herdr's shipped menu (Apache-2.0).
+import { div } from "gpui-kit";
+import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
+import { agents, closeOverlay, exec, focused, notify, openOverlay, panes, run, shared, spaces, terminals, theme } from "herdr";
+import { favoriteChoices } from "./favorite-state.js";
+
+const mod = "files-workspace-agents";
+const ready = a => a && (a.status === "idle" || a.status === "done");
+
+export class SelectionHandoff {
+  constructor(view, props, cx) {
+    this.view = view;
+    this.props = props;
+    this.at = 0;
+    if (props.role === "selection-handoff") {
+      this.input = TextareaState.new({ rows: 7 });
+      this.input.set_value(cx.read_from_clipboard() ?? "");
+    } else {
+      this.focus = cx.focus_handle();
+      this.focus.focus();
+    }
+  }
+
+  menu(cx) {
+    const { target, overlay } = this.props;
+    const { pane, terminal } = target;
+    const all = terminals();
+    const term = all.find(t => t.address === terminal);
+    const inTab = panes().some(p => p.pane === pane);
+    const parent = term?.parent && all.find(t => t.address === term.parent);
+    const program = term?.labels?.["herdr.right-click"] === "program";
+    const actions = [
+      ["Send selection to agent…", () => {
+        if (focused()?.terminal !== terminal || !terminals().find(t => t.address === terminal)?.selection) {
+          notify({title:"Select text in the source terminal first.", level:"info"});
+          return;
+        }
+        run("terminal.copy");
+        openOverlay({ mod, kind:"dialog", width:560, height:510, props:{ role:"selection-handoff", source:terminal } });
+      }],
+      ...(inTab ? [["Rename","pane.rename",{pane}],["Split right","pane.split",{pane,direction:"right"}],
+        ["Split down","pane.split",{pane,direction:"down"}],["Zoom","pane.zoom",{pane}]] : []),
+      ...(term ? [[program ? "Use Herdr right-click menu" : "Send right-clicks to pane","terminal.right_click",
+        {terminal,to:program ? "menu" : "program"}]] : []),
+      ...(parent ? [["Send back to " + (parent.name || parent.address),"terminal.park",{terminal}]] : []),
+      ...(inTab ? [["Close pane","pane.close",{pane}]] : [])
+    ];
+    const choose = i => {
+      const [,command,args] = actions[i];
+      closeOverlay(overlay);
+      if (typeof command === "function") command(); else run(command,args);
+    };
+    return v_flex().track_focus(this.focus).bg(theme().popover).p(4).on_key_down((e,c) => {
+      if (e.key === "escape") closeOverlay(overlay);
+      else if (e.key === "enter") choose(this.at);
+      else if (e.key === "up" || e.key === "down") {
+        this.at = (this.at + (e.key === "up" ? -1 : 1) + actions.length) % actions.length;
+        c.notify();
+      }
+    }).children(actions.map(([label],i) => div().id("pane-action-"+i).h(29).px(8).rounded(4)
+      .when(i === this.at, el=>el.bg(theme().selected)).hover(el=>el.bg(theme().hover))
+      .on_click(()=>choose(i)).child(label)));
+  }
+
+  recipients() {
+    const choices = favoriteChoices(spaces(), agents(), terminals());
+    const pinned = JSON.parse(shared("files-workspace.sidebar-favorites") || "[]");
+    const favorite = a => pinned.some(p => p.kind === "Space" ? p.id === a.space : p.id === a.id);
+    return choices.filter(a => a.kind === "Agent" && a.id !== this.props.source)
+      .sort((a,b) => Number(favorite(b))-Number(favorite(a)));
+  }
+
+  send(cx) {
+    const a = this.recipients().find(a => a.id === this.target);
+    const message = this.input.value();
+    if (this.busy || !ready(a) || !message.trim()) return;
+    this.busy = true;
+    cx.notify();
+    cx.spawn(async c => {
+      try {
+        const submit = guard => exec("hc", ["send", "--json", ...guard, "--", a.id, message], {timeout:120000});
+        let result = await submit(["--if", "idle"]);
+        if (result.code !== 0 && this.recipients().find(agent => agent.id === a.id)?.status === "done") {
+          // Older cores accept only idle/working as guards. Retry only an explicit no-input refusal.
+          const refused = [result.stderr, result.stdout].some(output => {
+            try {
+              const {error} = JSON.parse(output);
+              return error?.kind === "status_mismatch" && error.hint === "nothing was typed" &&
+                [a.id, a.id.split("/").pop()].some(id => error.message === id + " is done, not idle");
+            } catch { return false; }
+          });
+          if (refused) result = await submit([]);
+        }
+        if (result.code !== 0) throw Error(result.stderr || result.stdout || "Send failed");
+        if (!JSON.parse(result.stdout || "{}").started) throw Error("Submission unconfirmed. Check the recipient before retrying.");
+        notify({title:"Sent to " + a.name,level:"success"});
+        closeOverlay(this.props.overlay);
+      } catch (e) {
+        this.error = String(e.message || e);
+        this.busy = false;
+        c.notify();
+      }
+    });
+  }
+
+  render(cx) {
+    if (!this.input) return this.menu(cx);
+    const choices = this.recipients();
+    const names = new Map(spaces().map(s => [s.id, s.name]));
+    const target = choices.find(a=>a.id === this.target);
+    const button = (...args) => this.view.button(...args);
+    return v_flex().size_full().p(12).gap(6).bg(theme().popover)
+      .child("Send selection to agent")
+      .child(Textarea.new(this.input).w_full().h(165).px(8).bg(theme().raised))
+      .child(v_flex().id("handoff-recipients").flex_1().min_h(0).overflow_y_scrollbar()
+        .when(!choices.length,el=>el.child("No other agent is available."))
+        .children(choices.map(a=>button("to-"+a.id,(a.id === this.target ? "● " : "") +
+          [...new Set([names.get(a.space),a.name,a.program?.name,a.id,a.status].filter(Boolean))].join(" · "),
+          c=>{ this.target=a.id; this.error=null; c.notify(); },!this.busy && ready(a)))))
+      .when(Boolean(this.error),el=>el.child(this.error))
+      .child(h_flex().justify_end().child(button("cancel","Cancel",()=>closeOverlay(this.props.overlay),!this.busy))
+        .child(button("send",this.busy ? "Sending…" : "Send",c=>this.send(c),!this.busy && ready(target))));
+  }
+}

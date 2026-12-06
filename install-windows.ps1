@@ -68,6 +68,9 @@ function Connect-Workspace($node) {
     foreach ($child in $node.children) { Connect-Workspace $child }
 }
 Connect-Workspace $layout
+if ([version]$herdrVersion -ge [version]'0.1.20' -and $layout.terminal_menu -in @($null, 'menu', 'files-workspace-agents')) {
+    $layout | Add-Member -NotePropertyName terminal_menu -NotePropertyValue 'files-workspace-agents' -Force
+}
 if ([version]$herdrVersion -ge [version]'0.1.17' -and $null -eq $layout.link_handlers) {
     $layout | Add-Member -NotePropertyName link_handlers -NotePropertyValue @('files-workspace') -Force
 } elseif ([version]$herdrVersion -ge [version]'0.1.17' -and 'files-workspace' -notin $layout.link_handlers) {
