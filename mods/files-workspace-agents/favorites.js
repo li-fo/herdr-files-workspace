@@ -88,7 +88,12 @@ export function favorites(view, p) {
       .child(favoriteMark(item, colors, letters, t))
       .child(div().flex_1().min_w(0).truncate().child(picker ? item.name : label))
       .when(status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-      .when(status === "blocked" || status === "done", el => el.child(div().flex_none().text_color(t[status]).child(statusLabels[status])))
+      .when(status === "blocked", el => el.child(h_flex().h(18).px(4).flex_none().items_center().justify_center()
+        .rounded(5).bg(t.blocked + "26").text_color(t.blocked).text_size(10.5).font_semibold().child("!")))
+      .when(status === "done" || (status === "idle" && item.kind === "Agent"), el => el.child(
+        h_flex().w(14).flex_none().items_center().justify_center().child(status === "done"
+          ? div().size(7).rounded_full().bg(t.done)
+          : div().size(7).rounded_full().border(1.5).border_color(t.idle ?? t.dim))))
       .when(count > 1 && status !== "idle", el => el.child(div().flex_none().text_color(t[status]).child(String(count))))
       .when(!available, el => el.child("Offline"));
   };
