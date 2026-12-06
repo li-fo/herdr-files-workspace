@@ -14,7 +14,14 @@ export class SelectionHandoff {
     this.at = 0;
     if (props.role === "selection-handoff") {
       this.input = TextareaState.new({ rows: 7 });
-      this.input.set_value(props.copiedSelection ? cx.read_from_clipboard() ?? "" : "");
+      const initialText = cx.read_from_clipboard() ?? "";
+      this.input.set_value(initialText);
+      this.clipboardDraft = !props.copiedSelection && Boolean(initialText);
+      const ss = spaces();
+      const source = favoriteChoices(ss, agents(), terminals()).find(a => a.kind === "Agent" && a.id === props.source);
+      const space = ss.find(s => s.id === source?.space);
+      this.sender = [...new Set([space?.name, source?.name, source?.program?.name, source?.machine, props.source]
+        .filter(Boolean))].join(" · ");
     } else {
       this.nativeSource = this.canCopySource();
       this.focus = cx.focus_handle();
@@ -83,8 +90,9 @@ export class SelectionHandoff {
 
   send(cx) {
     const a = this.recipients().find(a => a.id === this.target);
-    const message = this.input.value();
-    if (this.busy || !ready(a) || !message.trim()) return;
+    const body = this.input.value();
+    if (this.busy || !ready(a) || !body.trim()) return;
+    const message = "From: " + this.sender + "\n\n" + body;
     this.busy = true;
     cx.notify();
     cx.spawn(async c => {
@@ -122,7 +130,10 @@ export class SelectionHandoff {
     const button = (...args) => this.view.button(...args);
     return v_flex().size_full().p(12).gap(6).bg(theme().popover)
       .child("Send selection to agent")
-      .when(!this.props.copiedSelection, el => el.child("For a selection inside Codex, copy it with Ctrl+C, then use Paste copied text."))
+      .child("From: " + this.sender)
+      .when(!this.props.copiedSelection, el => el.child(this.clipboardDraft
+        ? "Loaded from clipboard. Check that it matches your selection."
+        : "Shift-drag to select terminal text, or copy text in Codex and paste it here."))
       .child(button("paste-copied-text","Paste copied text", c => {
         const text = c.read_from_clipboard();
         if (text) this.input.set_value(text);
