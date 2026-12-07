@@ -2,6 +2,8 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
 import { agents, closeOverlay, exec, focused, notify, openOverlay, panes, run, shared, setShared, spaces, terminals, theme } from "herdr";
+import { favoriteMark } from "./favorites.js";
+import * as host from "herdr";
 import { favoriteChoices } from "./favorite-state.js";
 
 const mod = "files-workspace-agents";
@@ -96,7 +98,7 @@ export class SelectionHandoff {
       const ss = spaces();
       const source = favoriteChoices(ss, agents(), terminals()).find(a => a.kind === "Agent" && a.id === props.source);
       const space = ss.find(s => s.id === source?.space);
-      this.sender = [...new Set([space?.name, source?.name, source?.program?.name, source?.machine, props.source]
+      this.sender = [...new Set([space?.name, source?.program?.name, source?.machine, props.source]
         .filter(Boolean))].join(" · ");
     } else {
       this.nativeSource = this.canCopySource();
@@ -118,7 +120,7 @@ export class SelectionHandoff {
     const copiedSelection = this.canCopySource() ||
       (this.nativeSource && active?.terminal === this.props.target.terminal);
     if (copiedSelection) run("terminal.copy");
-    openOverlay({ mod, kind:"dialog", width:560, height:510,
+    openOverlay({ mod, kind:"dialog", width:580, height:550,
       props:{ role:"selection-handoff", source:this.props.target.terminal, copiedSelection } });
   }
 
@@ -159,9 +161,9 @@ export class SelectionHandoff {
   recipients() {
     const choices = favoriteChoices(spaces(), agents(), terminals());
     const pinned = JSON.parse(shared("files-workspace.sidebar-favorites") || "[]");
-    const favorite = a => pinned.some(p => p.kind === "Space" ? p.id === a.space : p.id === a.id);
     return choices.filter(a => a.kind === "Agent" && a.id !== this.props.source)
-      .sort((a,b) => Number(favorite(b))-Number(favorite(a)));
+      .map(a => ({ ...a, pin: pinned.findIndex(p => p.kind === "Space" ? p.id === a.space : p.id === a.id) }))
+      .sort((a,b) => (a.pin < 0 ? Infinity : a.pin) - (b.pin < 0 ? Infinity : b.pin));
   }
 
   send(cx) {
@@ -182,25 +184,51 @@ export class SelectionHandoff {
     const names = new Map(spaces().map(s => [s.id, s.name]));
     const target = choices.find(a=>a.id === this.target);
     const button = (...args) => this.view.button(...args);
-    return v_flex().size_full().p(12).gap(6).bg(theme().popover)
-      .child("Send selection to agent")
-      .child("From: " + this.sender)
-      .when(!this.props.copiedSelection, el => el.child(this.clipboardDraft
-        ? "Loaded from clipboard. Check that it matches your selection."
-        : "Shift-drag to select terminal text, or copy text in Codex and paste it here."))
-      .child(button("paste-copied-text","Paste copied text", c => {
-        const text = c.read_from_clipboard();
-        if (text) this.input.set_value(text);
-        else notify({title:"Clipboard contains no text.",level:"info"});
-        c.notify();
-      }, !this.busy))
-      .child(Textarea.new(this.input).w_full().h(165).px(8).bg(theme().raised))
-      .child(v_flex().id("handoff-recipients").flex_1().min_h(0).overflow_y_scrollbar()
-        .when(!choices.length,el=>el.child("No other agent is available."))
-        .children(choices.map(a=>button("to-"+a.id,(a.id === this.target ? "● " : "") +
-          [...new Set([names.get(a.space),a.name,a.program?.name,a.id,a.status].filter(Boolean))].join(" · "),
-          c=>{ this.target=a.id; c.notify(); },!this.busy && ready(a)))))
-      .child(h_flex().justify_end().child(button("cancel","Cancel",()=>closeOverlay(this.props.overlay),!this.busy))
-        .child(button("send",this.busy ? "Sending…" : "Send",c=>this.send(c),!this.busy && ready(target))));
+    const t = theme();
+    const label = text => div().text_size(12).font_semibold().text_color(t.muted).child(text);
+    const rows = [];
+    for (const [index, a] of choices.entries()) {
+      if (!index || choices[index-1].pin >= 0 && a.pin < 0)
+        rows.push(label(a.pin >= 0 ? "Favorites" : "Other agents"));
+      const selected = this.target === a.id;
+      const enabled = ready(a);
+      const name = names.get(a.space) || a.name;
+      rows.push(h_flex().id("to-"+a.id).h(36).flex_none().gap(8).px(9).items_center()
+        .rounded(5).border(1).border_color(selected ? t.accent : t.popover)
+        .bg(selected ? t.selected : t.popover)
+        .when(enabled, el => el.cursor_pointer().hover(row => row.bg(t.hover)))
+        .on_click((_e,c) => { if (enabled) { this.target = a.id; c.notify(); } })
+        .tooltip([name,a.name,a.machine,a.id].join(" · "))
+        .child(a.program?.icon ? favoriteMark(a, {}, false, t) :
+          favoriteMark({kind:"Space",id:a.space,name}, shared("space.colors") ?? {}, host.layoutOptions?.()?.space_marks === "letter", t))
+        .child(div().min_w(0).truncate().font_semibold().text_color(enabled ? t.foreground : t.dim).child(name))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(
+          [a.program?.name, a.machine, a.id.split("/").pop()].filter(Boolean).join(" · ")))
+        .child(div().text_size(12).text_color(t[a.status] ?? t.muted).child(a.status)));
+    }
+    const canSend = !this.busy && ready(target);
+    return v_flex().size_full().bg(t.popover)
+      .child(v_flex().flex_none().px(16).py(10).gap(4).border_b(1).border_color(t.border)
+        .child(div().text_size(16).font_semibold().child("Send selection to agent"))
+        .child(div().text_size(12).text_color(t.muted).child("From: " + this.sender)))
+      .child(v_flex().px(16).py(8).gap(5).flex_none()
+        .child(h_flex().items_center().justify_between().child(label("Message"))
+          .child(button("paste-copied-text","Paste copied text", c => {
+            const text = c.read_from_clipboard();
+            if (text) this.input.set_value(text);
+            else notify({title:"Clipboard contains no text.",level:"info"});
+            c.notify();
+          }, !this.busy).text_size(12)))
+        .when(!this.props.copiedSelection, el => el.child(div().text_size(12).text_color(t.muted).child(this.clipboardDraft
+          ? "Loaded from clipboard. Check that it matches your selection."
+          : "Shift-drag to select terminal text, or paste copied text here.")))
+        .child(Textarea.new(this.input).w_full().h(124).px(10).py(6).rounded(5).bg(t.raised)))
+      .child(v_flex().id("handoff-recipients").px(16).py(6).gap(3).flex_1().min_h(0)
+        .border_t(1).border_color(t.border).overflow_y_scrollbar()
+        .when(!choices.length,el=>el.child("No other agent is available.")).children(rows))
+      .child(h_flex().flex_none().px(16).py(9).gap(8).justify_end().border_t(1).border_color(t.border)
+        .child(button("cancel","Cancel",()=>closeOverlay(this.props.overlay),!this.busy).border(1).border_color(t.border))
+        .child(button("send","Send",c=>this.send(c),canSend).px(16).bg(canSend ? t.accent : t.raised)
+          .text_color(canSend ? t.background : t.dim)));
   }
 }

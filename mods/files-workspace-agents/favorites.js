@@ -9,7 +9,7 @@ const key = "files-workspace.sidebar-favorites";
 // Letter palette from Herdr's sheet-side Space marks (Apache-2.0).
 const letterColors = { ansi6: "#1b8a7e", ansi3: "#c8653a", ansi4: "#3f74d9",
   ansi5: "#7461e0", ansi2: "#2f8f55", ansi1: "#c24f84" };
-function favoriteMark(item, colors, letters, t) {
+export function favoriteMark(item, colors, letters, t) {
   if (item.kind === "Agent") {
     if (!item.program?.icon) return div().w(15).text_color(t.dim).child("●");
     return item.program.tint ? svg(item.program.icon).size(15).flex_none().text_color(t.foreground)
@@ -39,6 +39,7 @@ function entries(seed, persistSidebar = false) {
 export function favorites(view, p) {
   const t = theme(), root = layout(), picker = p.role === "favorite-picker";
   const saved = entries(p.seed, !picker), live = favoriteChoices(spaces(), agents(), host.terminals?.() ?? []);
+  if (!picker && shared(key) == null) setShared(key, JSON.stringify(saved));
   const colors = shared("space.colors") ?? {}, letters = host.layoutOptions?.()?.space_marks === "letter";
   const pinned = item => saved.some(value => sameFavorite(value, item));
   function save(next, cx) {

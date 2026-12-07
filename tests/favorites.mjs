@@ -46,7 +46,7 @@ const context = {
   localStorage:{getItem:k=>local.get(k), setItem:(k,v)=>local.set(k,v)}, run:(...args)=>calls.push(args)
 };
 const source = fs.readFileSync(new URL("../mods/files-workspace-agents/favorites.js", import.meta.url),"utf8");
-const render = vm.runInNewContext(source.replace(/^import .*;$/gm,"").replace("export function favorites","function favorites")+"\nfavorites",context);
+const render = vm.runInNewContext(source.replace(/^import .*;$/gm,"").replaceAll("export function ","function ")+"\nfavorites",context);
 const view = { button(id,label,click) { const el=element().id(id); el.handlers.click=click; return el; } };
 const cx = {notify(){}};
 function draw(role) { local = role === "favorite-picker" ? pickerStore : store; nodes.clear(); render(view,{role,seed}); }
