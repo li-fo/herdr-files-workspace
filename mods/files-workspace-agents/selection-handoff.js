@@ -1,6 +1,6 @@
 // Pane actions follow Herdr's shipped menu (Apache-2.0).
 import { div } from "gpui-kit";
-import { h_flex, v_flex, Textarea, TextareaState, h_resizable, v_resizable, resizable_panel } from "gpui-base";
+import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
 import { agents, closeOverlay, exec, focused, notify, openOverlay, panes, run, shared, setShared, spaces, terminals, theme } from "herdr";
 import { favoriteMark } from "./favorites.js";
 import * as host from "herdr";
@@ -91,6 +91,7 @@ export class SelectionHandoff {
     this.props = props;
     this.at = 0;
     if (props.role === "selection-handoff") {
+      this.dialogSize = { width: 760, height: 570 };
       this.input = TextareaState.new({ rows: 7 });
       const initialText = props.draft ?? cx.read_from_clipboard() ?? "";
       this.target = props.recipient;
@@ -121,7 +122,7 @@ export class SelectionHandoff {
     const copiedSelection = this.canCopySource() ||
       (this.nativeSource && active?.terminal === this.props.target.terminal);
     if (copiedSelection) run("terminal.copy");
-    openOverlay({ mod, kind:"dialog", width:760, height:570,
+    openOverlay({ mod, kind:"dialog", frame:"none", width:1, height:1,
       props:{ role:"selection-handoff", source:this.props.target.terminal, copiedSelection } });
   }
 
@@ -208,7 +209,12 @@ export class SelectionHandoff {
         .child(div().text_size(12).text_color(t[a.status] ?? t.muted).child(a.status)));
     }
     const canSend = !this.busy && ready(target);
-    return v_flex().size_full().bg(t.popover)
+    const zoom = host.settings().zoom || 1;
+    const extent = this.extent || this.dialogSize;
+    const width = Math.min(this.dialogSize.width, extent.width);
+    const height = Math.min(this.dialogSize.height, extent.height);
+    const card = v_flex().w(width).h(height).rounded(7).border(1).border_color(t.border)
+      .overflow_hidden().bg(t.popover)
       .child(v_flex().flex_none().px(16).py(10).gap(4).border_b(1).border_color(t.border)
         .child(div().text_size(16).font_semibold().child("Send selection to agent"))
         .child(div().text_size(12).text_color(t.muted).child("From: " + this.sender)))
@@ -223,20 +229,44 @@ export class SelectionHandoff {
         .when(!this.props.copiedSelection, el => el.child(div().text_size(12).text_color(t.muted).child(this.clipboardDraft
           ? "Loaded from clipboard. Check that it matches your selection."
           : "Shift-drag to select terminal text, or paste copied text here."))))
-      .child(v_resizable("handoff-message-height").w_full().flex_1().min_h(0)
-        .child(resizable_panel().size(146).size_range(68, 1200).child(
-          h_resizable("handoff-message-width").size_full()
-            .child(resizable_panel().size(550).size_range(160, 1600).child(
-              div().size_full().px(8).py(3).child(Textarea.new(this.input).w_full().h_full()
-                .px(10).py(6).rounded(5).bg(t.raised))))
-            .child(resizable_panel().size_range(8, 1600).child(div()))))
-        .child(resizable_panel().size_range(74, 1600).child(
-          v_flex().id("handoff-recipients").size_full().px(16).py(6).gap(3)
-            .border_t(1).border_color(t.border).overflow_y_scrollbar()
-            .when(!choices.length,el=>el.child("No other agent is available.")).children(rows))))
+      .child(div().relative().mx(12).mb(6).h(Math.max(58, height - 416)).flex_none()
+        .child(Textarea.new(this.input).size_full().px(10).py(6).rounded(5).bg(t.raised))
+        .child(div().id("handoff-resize").absolute().bottom(0).right(0).w(22).h(22)
+          .rounded(4).bg(t.raised).text_color(t.muted).cursor_nwse_resize().child("◢")
+          .tooltip("Drag to resize the message and dialog")
+          .on_mouse_down("left", (e, c) => {
+            c.stop_propagation();
+            this.drag = { point:e.position, width, height };
+          })))
+      .child(v_flex().id("handoff-recipients").flex_1().min_h(0).px(16).py(6).gap(3)
+        .border_t(1).border_color(t.border).overflow_y_scrollbar()
+        .when(!choices.length,el=>el.child("No other agent is available.")).children(rows))
       .child(h_flex().flex_none().px(16).py(9).gap(8).justify_end().border_t(1).border_color(t.border)
         .child(button("cancel","Cancel",()=>closeOverlay(this.props.overlay),!this.busy).border(1).border_color(t.border))
         .child(button("send","Send",c=>this.send(c),canSend).px(16).bg(canSend ? t.accent : t.raised)
           .text_color(canSend ? t.background : t.dim)));
+    return v_flex().id("handoff-surface").relative().size_full().items_center().justify_center()
+      .on_size_change((size, c) => {
+        const width = Math.max(1, size.width / zoom - 12);
+        const height = Math.max(1, size.height / zoom - 12);
+        if (width === this.extent?.width && height === this.extent?.height) return;
+        this.extent = { width, height };
+        c.notify();
+      })
+      .on_mouse_move((e, c) => {
+        if (!this.drag) return;
+        if (e.pressed_button !== "left") { this.drag = null; return; }
+        // The card stays centered, so its corner travels half the size delta.
+        const d = this.drag;
+        this.dialogSize = {
+          width: Math.min(extent.width, Math.max(330, d.width + 2 * (e.position.x - d.point.x) / zoom)),
+          height: Math.min(extent.height, Math.max(474, d.height + 2 * (e.position.y - d.point.y) / zoom))
+        };
+        c.notify();
+      })
+      .on_mouse_up("left", () => { this.drag = null; })
+      .child(div().id("handoff-backdrop").absolute().size_full()
+        .on_click(() => closeOverlay(this.props.overlay)))
+      .child(card);
   }
 }
