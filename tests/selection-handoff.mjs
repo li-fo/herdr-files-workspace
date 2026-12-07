@@ -50,3 +50,19 @@ for (const [hint, retry] of [["nothing was typed", true], ["submission uncertain
   } else assert(next.error);
 }
 console.log("PASS handoff recipient, multiline text, status recheck and duplicate submission");
+
+const selectionHelpers = source.slice(source.indexOf("function matchesCodexDraft"),source.indexOf("export class"));
+const current = {address, turn:5, status:{app:"codex",state:"done"}};
+const screen = "› <hc from=\"t12\">" + text + "</hc>\n\n GPT · model · Context 54% left";
+for (const [visible, app, expectedKeys] of [[screen,"codex",1],[screen+"","claude",0],[screen.replace("line two","different"),"codex",0]]) {
+  let keysSent = 0;
+  const recover = vm.runInNewContext(selectionHelpers+"\nconfirmCodexSubmission", {
+    exec:async (_, [command])=>{
+      if (command === "keys") keysSent++;
+      const value = command === "read" ? {text:visible} : {...current,status:{app,state:keysSent ? "working":"done"}};
+      return {code:0,stdout:JSON.stringify(value)};
+    }
+  });
+  assert.equal(await recover(address,text,{started:false,turn:5}),Boolean(expectedKeys));
+  assert.equal(keysSent,expectedKeys);
+}

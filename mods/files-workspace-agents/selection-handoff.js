@@ -7,6 +7,42 @@ import { favoriteChoices } from "./favorite-state.js";
 const mod = "files-workspace-agents";
 const ready = a => a && (a.status === "idle" || a.status === "done");
 
+// Codex can leave a multiline paste in its composer after the first Enter.
+function matchesCodexDraft(screen, message) {
+  const lines = screen.split(/\r?\n/);
+  const start = lines.findLastIndex(line => /^\s*› /.test(line));
+  if (start < 0) return false;
+  const footer = lines.findIndex((line, i) => i > start && / · .*Context .*% left/i.test(line));
+  if (footer < 0) return false;
+  const normalize = text => text.replace(/\s+/g, " ").trim();
+  const draft = normalize(lines.slice(start, footer).join("\n").replace(/^\s*› /, ""));
+  return draft === normalize(message) ||
+    /^<hc from="[^"<>]+">/.test(draft) && draft === draft.match(/^<hc from="[^"<>]+">/)[0] + normalize(message) + "</hc>";
+}
+
+async function confirmCodexSubmission(address, message, receipt) {
+  if (receipt.started !== false || !Number.isInteger(receipt.turn)) return false;
+  async function inspect(command) {
+    const result = await exec("hc", [command, "--json", "--", address], {timeout:15000});
+    return result.code === 0 ? JSON.parse(result.stdout) : {};
+  }
+  const began = t => t.turn > receipt.turn || t.status?.state === "working";
+  const eligible = t => t.address === address && t.status?.app?.toLowerCase() === "codex" &&
+    t.turn === receipt.turn && ["idle","done"].includes(t.status.state);
+  let state = await inspect("get");
+  if (began(state)) return true;
+  if (!eligible(state) || !matchesCodexDraft((await inspect("read")).text ?? "", message)) return false;
+  state = await inspect("get");
+  if (began(state)) return true;
+  if (!eligible(state)) return false;
+  const key = await exec("hc", ["keys","--json","--",address,"enter"], {timeout:15000});
+  if (key.code !== 0) return false;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (began(await inspect("get"))) return true;
+  }
+  return false;
+}
+
 export class SelectionHandoff {
   constructor(view, props, cx) {
     this.view = view;
@@ -111,7 +147,9 @@ export class SelectionHandoff {
           if (refused) result = await submit([]);
         }
         if (result.code !== 0) throw Error(result.stderr || result.stdout || "Send failed");
-        if (!JSON.parse(result.stdout || "{}").started) throw Error("Submission unconfirmed. Check the recipient before retrying.");
+        const receipt = JSON.parse(result.stdout || "{}");
+        if (!receipt.started && !await confirmCodexSubmission(a.id, message, receipt))
+          throw Error("Start unconfirmed. Check the recipient’s input before sending again.");
         notify({title:"Sent to " + a.name,level:"success"});
         closeOverlay(this.props.overlay);
       } catch (e) {
