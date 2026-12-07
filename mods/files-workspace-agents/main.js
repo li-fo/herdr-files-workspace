@@ -2,7 +2,7 @@ import { div, svg } from "gpui-kit";
 import * as host from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, spaces, props, theme, shared, setShared, run, closeOverlay, nextCommand, terminals, panes, openOverlay } from "herdr";
-import { SelectionHandoff } from "./selection-handoff.js";
+import { SelectionHandoff, drainHandoffs } from "./selection-handoff.js";
 import Tabs from "./tabs.js";
 import { favorites } from "./favorites.js";
 import { KEY, MOD, state, leaves } from "./split.js";
@@ -24,6 +24,13 @@ export default class AgentWorkspace extends Tabs {
       cx.spawn(async cx => {
         for (;;) {
           const command = await nextCommand();
+          if (command === "send-handoff" && !this.delivering) {
+            this.delivering = true;
+            cx.spawn(async () => {
+              try { await drainHandoffs(); }
+              finally { this.delivering = false; }
+            });
+          }
           if (command === "choose") choose();
           if (command === "show") await showSplit();
           if (command === "normal") showNormal();

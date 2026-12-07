@@ -1,7 +1,7 @@
 // Pane actions follow Herdr's shipped menu (Apache-2.0).
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
-import { agents, closeOverlay, exec, focused, notify, openOverlay, panes, run, shared, spaces, terminals, theme } from "herdr";
+import { agents, closeOverlay, exec, focused, notify, openOverlay, panes, run, shared, setShared, spaces, terminals, theme } from "herdr";
 import { favoriteChoices } from "./favorite-state.js";
 
 const mod = "files-workspace-agents";
@@ -41,6 +41,46 @@ async function confirmCodexSubmission(address, message, receipt) {
     if (began(await inspect("get"))) return true;
   }
   return false;
+}
+
+const handoffQueue = mod + ".pending-handoffs";
+
+// The tab bar outlives the popup. Claim each job before awaiting any I/O.
+export async function drainHandoffs() {
+  for (;;) {
+    const jobs = shared(handoffQueue) ?? [];
+    if (!jobs.length) return;
+    const [job, ...rest] = jobs;
+    setShared(handoffQueue, rest.length ? rest : null);
+    await deliverHandoff(job);
+  }
+}
+
+async function deliverHandoff(a) {
+  const message = a.message;
+  try {
+    if (!ready(agents().find(agent => agent.address === a.id))) throw Error("Recipient is no longer ready.");
+    const submit = guard => exec("hc", ["send", "--json", ...guard, "--", a.id, message], {timeout:120000});
+    let result = await submit(["--if", "idle"]);
+    if (result.code !== 0 && ready(agents().find(agent => agent.address === a.id))) {
+      // Older cores accept only idle/working as guards. Retry only an explicit no-input refusal.
+      const refused = [result.stderr, result.stdout].some(output => {
+        try {
+          const {error} = JSON.parse(output);
+          return error?.kind === "status_mismatch" && error.hint === "nothing was typed" &&
+            [a.id, a.id.split("/").pop()].some(id => error.message === id + " is done, not idle");
+        } catch { return false; }
+      });
+      if (refused) result = await submit([]);
+    }
+    if (result.code !== 0) throw Error(result.stderr || result.stdout || "Send failed");
+    const receipt = JSON.parse(result.stdout || "{}");
+    if (!receipt.started && !await confirmCodexSubmission(a.id, message, receipt))
+      throw Error("Start unconfirmed. Check the recipient’s input before sending again.");
+    notify({title:"Sent to " + a.name,level:"success"});
+  } catch (error) {
+    notify({title:"Could not confirm send to " + a.name, body:String(error.message || error), level:"error", timeout:6500});
+  }
 }
 
 export class SelectionHandoff {
@@ -130,34 +170,10 @@ export class SelectionHandoff {
     if (this.busy || !ready(a) || !body.trim()) return;
     const message = "From: " + this.sender + "\n\n" + body;
     this.busy = true;
-    cx.notify();
-    cx.spawn(async c => {
-      try {
-        const submit = guard => exec("hc", ["send", "--json", ...guard, "--", a.id, message], {timeout:120000});
-        let result = await submit(["--if", "idle"]);
-        if (result.code !== 0 && ready(this.recipients().find(agent => agent.id === a.id))) {
-          // Older cores accept only idle/working as guards. Retry only an explicit no-input refusal.
-          const refused = [result.stderr, result.stdout].some(output => {
-            try {
-              const {error} = JSON.parse(output);
-              return error?.kind === "status_mismatch" && error.hint === "nothing was typed" &&
-                [a.id, a.id.split("/").pop()].some(id => error.message === id + " is done, not idle");
-            } catch { return false; }
-          });
-          if (refused) result = await submit([]);
-        }
-        if (result.code !== 0) throw Error(result.stderr || result.stdout || "Send failed");
-        const receipt = JSON.parse(result.stdout || "{}");
-        if (!receipt.started && !await confirmCodexSubmission(a.id, message, receipt))
-          throw Error("Start unconfirmed. Check the recipient’s input before sending again.");
-        notify({title:"Sent to " + a.name,level:"success"});
-        closeOverlay(this.props.overlay);
-      } catch (e) {
-        this.error = String(e.message || e);
-        this.busy = false;
-        c.notify();
-      }
-    });
+    const queued = shared(handoffQueue) ?? [];
+    setShared(handoffQueue, [...queued, { id:a.id, name:a.name, message }]);
+    run(mod + ".send-handoff");
+    closeOverlay(this.props.overlay);
   }
 
   render(cx) {
@@ -183,8 +199,7 @@ export class SelectionHandoff {
         .when(!choices.length,el=>el.child("No other agent is available."))
         .children(choices.map(a=>button("to-"+a.id,(a.id === this.target ? "● " : "") +
           [...new Set([names.get(a.space),a.name,a.program?.name,a.id,a.status].filter(Boolean))].join(" · "),
-          c=>{ this.target=a.id; this.error=null; c.notify(); },!this.busy && ready(a)))))
-      .when(Boolean(this.error),el=>el.child(this.error))
+          c=>{ this.target=a.id; c.notify(); },!this.busy && ready(a)))))
       .child(h_flex().justify_end().child(button("cancel","Cancel",()=>closeOverlay(this.props.overlay),!this.busy))
         .child(button("send",this.busy ? "Sending…" : "Send",c=>this.send(c),!this.busy && ready(target))));
   }

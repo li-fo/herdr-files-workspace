@@ -11,10 +11,11 @@ let active = {terminal:"t1",selection:null};
 let pending, status = "idle", clipboard = "";
 const address = "mini01/t7", text = "line one\n\n  line two";
 const cx = { notify() {}, spawn(fn) { pending = fn(cx); }, read_from_clipboard: () => clipboard };
-const Handoff = vm.runInNewContext(source.replace(/^import .*;$/gm,"").replace("export class","class") + "\nSelectionHandoff", {
+const store = new Map();
+const {Handoff, drainHandoffs} = vm.runInNewContext(source.replace(/^import .*;$/gm,"").replaceAll("export ","") + "\n({Handoff:SelectionHandoff, drainHandoffs})", {
   focused:()=>active, openOverlay:p=>opened.push(p), run:name=>calls.push(name),
   favoriteChoices, TextareaState:{new:()=>({set_value(v){this.text=v;}, value(){return this.text;}})},
-  spaces:()=>[{id:"mac",name:"peachCut-Mac"},{id:"win",name:"peachCut-Win"}], shared:()=>null, terminals:()=>[],
+  spaces:()=>[{id:"mac",name:"peachCut-Mac"},{id:"win",name:"peachCut-Win"}], shared:key=>store.get(key), setShared:(key,value)=>store.set(key,value), terminals:()=>[],
   agents:()=>[{address,space:"mac",status},{address:"t1",space:"win",status:"idle",program:{name:"Codex"}}],
   notify:n=>messages.push(n), closeOverlay:id=>calls.push(id),
   exec:async (_,args)=>{ calls.push([...args]); return responses.shift() ?? {code:0,stdout:'{"started":true}'}; }
@@ -33,8 +34,11 @@ assert.equal(draft.input.value(),text);
 assert.deepEqual(Array.from(draft.recipients(),a=>a.id),[address]);
 draft.target = address;
 status = "working"; draft.send(cx); assert.equal(calls.length,0);
-status = "idle"; draft.send(cx); draft.send(cx); await pending;
-assert.deepEqual(calls,[["send","--json","--if","idle","--",address,"From: peachCut-Win · Codex · This computer · t1\n\n"+text],"dialog"]);
+status = "idle"; draft.send(cx); draft.send(cx);
+assert.deepEqual(calls,["files-workspace-agents.send-handoff","dialog"]);
+calls.length = 0;
+await drainHandoffs();
+assert.deepEqual(calls,[["send","--json","--if","idle","--",address,"From: peachCut-Win · Codex · This computer · t1\n\n"+text]]);
 assert.equal(messages.length,1);
 for (const [hint, retry] of [["nothing was typed", true], ["submission uncertain", false]]) {
   const next = new Handoff({}, {role:"selection-handoff",source:"t1",overlay:"dialog"},cx);
@@ -42,16 +46,18 @@ for (const [hint, retry] of [["nothing was typed", true], ["submission uncertain
   calls.length = 0;
   responses.push({code:1,stderr:JSON.stringify({error:{kind:"status_mismatch",hint,message:"t7 is done, not idle"}})});
   next.send(cx);
-  await pending;
+  assert.equal(calls.pop(),"dialog");
+  calls.length = 0;
+  await drainHandoffs();
   assert.equal(calls.filter(Array.isArray).length,retry ? 2 : 1);
   if (retry) {
     assert.deepEqual(calls[1],["send","--json","--",address,calls[0].at(-1)]);
-    assert.equal(calls[2],"dialog");
-  } else assert(next.error);
+    assert.equal(messages.at(-1).level,"success");
+  } else assert.equal(messages.at(-1).level,"error");
 }
 console.log("PASS handoff recipient, multiline text, status recheck and duplicate submission");
 
-const selectionHelpers = source.slice(source.indexOf("function matchesCodexDraft"),source.indexOf("export class"));
+const selectionHelpers = source.slice(source.indexOf("function matchesCodexDraft"),source.indexOf("const handoffQueue"));
 const current = {address, turn:5, status:{app:"codex",state:"done"}};
 const screen = "› <hc from=\"t12\">" + text + "</hc>\n\n GPT · model · Context 54% left";
 for (const [visible, app, expectedKeys] of [[screen,"codex",1],[screen+"","claude",0],[screen.replace("line two","different"),"codex",0]]) {
