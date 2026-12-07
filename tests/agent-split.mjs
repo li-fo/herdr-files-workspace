@@ -51,11 +51,11 @@ console.log('PASS migration, stable IDs, mixed splits, swap, ratio capture, zoom
 // Host integration: never spawn/kill/adopt/move sessions, and navigate to exact source pane.
 let current=root,store=null,calls=[],messages=[],liveAgents=[],liveSpaces=[],livePanes=[];
 const actions=read('actions.js').replace(/^import .*;\r?\n/gm,'').replaceAll('export function ','function ').replaceAll('export async function ','async function ');
-const persisted = new Map();
+const persisted = new Map(), sharedViews = new Map();
 const localStorage = {getItem:k=>persisted.get(k) ?? null, setItem:(k,v)=>persisted.set(k,v)};
 const api=vm.runInNewContext(actions+'\n({showSplit,closeSplit,showNormal,changeView,goToSpace})',{
  localStorage,...split,layout:()=>current,shared:()=>store,spaces:()=>liveSpaces,panes:()=>livePanes,agents:()=>liveAgents,
- setShared:(key,value)=>{assert.equal(key,KEY);store=value;},
+ setShared:(key,value)=>{if(key===KEY) store=value; else sharedViews.set(key,value); },
  exec:async (cmd,args)=>{assert.equal(cmd,'herdr-app');assert.equal(args[1],'layout.set');current=JSON.parse(args[2]).layout;return {code:0,stdout:'{"ok":true}'};},
  run:(name,args)=>{calls.push([name,plain(args)]);if(name==='layout.set')current=args.layout;
   if(name==='layout.select')find(current,args.stack).active=args.child;},
@@ -98,13 +98,16 @@ let properties={role:'picker',mode:'create',overlay:'picker'},selected,closed=fa
 const agentList=picks.map((p,i)=>({...p,space:'space'+i,space_name:p.name,status:'idle'}));
 const source=read('main.js').replace(/^import .*;\r?\n/gm,'').replace('export default class','class');
 const cx={stop_propagation(){},notify(){}};
-const uiHost={localStorage,Tabs:class{},panes:()=>[],svg:element,showNormal:()=>{},div:element,h_flex:element,v_flex:element,
- props:()=>properties,agents:()=>agentList,spaces:()=>[],shared:()=>store,
+const uiHost={localStorage:{getItem:()=>null},Tabs:class{},panes:()=>[],svg:element,showNormal:()=>{},div:element,h_flex:element,v_flex:element,
+ props:()=>properties,agents:()=>agentList,spaces:()=>[],shared:key=>key===KEY ? store : sharedViews.get(key),
  state,leaves,KEY,MOD:split.MOD,theme:()=>({}),terminals:()=>[],
  request:(action,args)=>{selected={action,...args};return true;},closeOverlay:()=>{closed=true;},
  changeView:(action,id,payload)=>{selected={action,id,payload};return true;},goToSpace:()=>{},openOverlay:()=>{}};
 const Picker=vm.runInNewContext(source+'\nAgentWorkspace',uiHost);
 store=null;const picker=new Picker();picker.init({},{});
+node(picker.render(cx),'restore-last').events.click({},cx);
+assert.equal(selected.action,'restore');
+assert.deepEqual(plain(selected.snapshot),recalled);
 for(const pick of picks)node(picker.render(cx),'choose-'+pick.address).events.click({},cx);
 node(picker.render(cx),'initial-column').events.click({},cx);
 node(picker.render(cx),'apply-agents').events.click({},cx);

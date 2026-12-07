@@ -59,7 +59,11 @@ async function publish(value) {
   if (result.code !== 0) throw new Error(result.stderr || result.stdout || "Cannot update Agents View.");
   const response = JSON.parse(result.stdout);
   if (response.error || response.ok !== true) throw new Error(response.error || "The layout update was not accepted.");
-  if (closing?.tree) localStorage.setItem(KEY + ".last-view", JSON.stringify(closing));
+  if (closing?.tree) {
+    const snapshot = JSON.stringify(closing);
+    localStorage.setItem(KEY + ".last-view", snapshot);
+    setShared(KEY + ".last-view", snapshot);
+  }
   saveState(current);
   if (!current.tree) focusNormal();
   return true;

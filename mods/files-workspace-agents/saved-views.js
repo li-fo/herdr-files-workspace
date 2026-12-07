@@ -1,6 +1,6 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { theme, closeOverlay } from "herdr";
+import { theme, closeOverlay, shared } from "herdr";
 import { KEY, leaves } from "./split.js";
 import { currentState, request } from "./actions.js";
 
@@ -9,7 +9,7 @@ export function savedViews(view, props) {
   const key = KEY + ".favorite-layouts";
   const entries = JSON.parse(localStorage.getItem(key) || "[]");
   const active = currentState();
-  const last = JSON.parse(localStorage.getItem(KEY + ".last-view") || "null");
+  const last = JSON.parse(shared(KEY + ".last-view") || "null");
   const snapshot = view.favoriteSource || (active.tree ? active : last);
   const source = view.favoriteSource ? "selection" : active.tree ? "current view" : "last view";
   const button = (...args) => view.button(...args);

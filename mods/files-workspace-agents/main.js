@@ -20,6 +20,8 @@ export default class AgentWorkspace extends Tabs {
     }
     if (!props()?.role || props().role === "tabs") {
       super.init();
+      const lastView = localStorage.getItem(KEY + ".last-view");
+      if (lastView) setShared(KEY + ".last-view", lastView);
       setShared(KEY + ".keep-on-space-change", localStorage.getItem("keep-on-space-change") === "true");
       resetRequests();
       cx.spawn(async cx => {
@@ -137,9 +139,9 @@ export default class AgentWorkspace extends Tabs {
         .when(multiple, row => row
           .child(this.button("saved-views", "Favorites", c => { this.showFavorites = true; c.notify(); }))
           .child(this.button("restore-last", "Restore Last View", () => {
-            const snapshot = localStorage.getItem(KEY + ".last-view");
+            const snapshot = shared(KEY + ".last-view");
             if (snapshot && request("restore", {snapshot:JSON.parse(snapshot)})) closeOverlay(p.overlay);
-          }, Boolean(localStorage.getItem(KEY + ".last-view")))))))
+          }, Boolean(shared(KEY + ".last-view")))))))
       .when(multiple, el => el.child(h_flex().gap(8)
         .child(this.button("initial-row", `${this.axis === "row" ? "● " : ""}Side by side`, cx => { this.axis = "row"; cx.notify(); }))
         .child(this.button("initial-column", `${this.axis === "column" ? "● " : ""}Top to bottom`, cx => { this.axis = "column"; cx.notify(); }))))
