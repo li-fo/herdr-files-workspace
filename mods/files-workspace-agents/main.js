@@ -5,7 +5,7 @@ import { agents, spaces, props, theme, shared, setShared, run, closeOverlay, nex
 import { SelectionHandoff, drainHandoffs } from "./selection-handoff.js";
 import { savedViews } from "./saved-views.js";
 import Tabs from "./tabs.js";
-import { favorites } from "./favorites.js";
+import { favorites, favoriteMark } from "./favorites.js";
 import { KEY, MOD, state, leaves, newTree } from "./split.js";
 import { choose, showSplit, showNormal, closeSplit, request, applyRequest, resetRequests } from "./actions.js";
 
@@ -128,45 +128,51 @@ export default class AgentWorkspace extends Tabs {
       ? items.filter(n => n.id !== target).map(n => ({ key: n.id, name: n.agent.name, detail: n.agent.address, status: "" }))
       : sources.map(a => {
         const cwd = panelList.find(p => p.terminal === a.address)?.cwd;
-        return { key:a.address, name:`${a.space_name} · ${a.title || a.program?.name || a.address}`,
+        return { key:a.address, program:a.program, name:`${a.space_name} · ${a.title || a.program?.name || a.address}`,
           detail:[ss.find(s => s.id === a.space)?.machine || "This computer", cwd, a.address].filter(Boolean).join(" · "),
           status:a.status, disabled:!multiple && existing.has(a.address) };
       });
     const valid = this.picks.length > 0 && (multiple || this.picks.length === 1) && this.picks.every(key => choices.some(a => a.key === key && !a.disabled));
     const title = {create:"Select views", swap:"Swap positions", replace:"Change view", "add-right":"Add to the right", "add-below":"Add below"}[mode];
-    return v_flex().size_full().p(16).gap(10).bg(t.background).text_color(t.foreground)
-      .child(div().text_size(18).child(title || "Agents View"))
-      .when(mode !== "swap", el => el.child(h_flex().gap(8)
-        .children(["Agents","Terminals"].map((label,i) => this.button("source-" + i,
-          (Boolean(shellMode) === Boolean(i) ? "● " : "") + label, cx => { this.shellMode = Boolean(i); this.picks = []; cx.notify(); })))
+    const segment = (id, label, active, action) => this.button(id, label, action)
+      .bg(active ? t.selected : t.popover).border(1).border_color(active ? t.accent : t.border);
+    return v_flex().size_full().bg(t.popover).text_color(t.foreground)
+      .child(h_flex().flex_none().items_center().px(16).py(10).gap(6).border_b(1).border_color(t.border)
+        .child(div().flex_1().text_size(16).font_semibold().child(multiple ? "Open Agents View" : title))
         .when(multiple, row => row
           .child(this.button("saved-views", "Favorites", c => { this.showFavorites = true; c.notify(); }))
           .child(this.button("restore-last", "Restore Last View", () => {
             const snapshot = shared(KEY + ".last-view");
             if (snapshot && request("restore", {snapshot:JSON.parse(snapshot)})) closeOverlay(p.overlay);
-          }, Boolean(shared(KEY + ".last-view")))))))
-      .when(multiple, el => el.child(h_flex().gap(8)
-        .child(this.button("initial-row", `${this.axis === "row" ? "● " : ""}Side by side`, cx => { this.axis = "row"; cx.notify(); }))
-        .child(this.button("initial-column", `${this.axis === "column" ? "● " : ""}Top to bottom`, cx => { this.axis = "column"; cx.notify(); }))))
-      .child(v_flex().id("agent-choices").flex_1().min_h(0).overflow_y_scrollbar().gap(4)
+          }, Boolean(shared(KEY + ".last-view"))))))
+      .when(mode !== "swap", el => el.child(h_flex().flex_none().px(16).py(9).items_center().gap(4)
+        .children(["Agents","Terminals"].map((label,i) => segment("source-" + i, label, Boolean(shellMode) === Boolean(i),
+          cx => { this.shellMode = Boolean(i); this.picks = []; cx.notify(); })))
+        .when(multiple, row => row.child(div().flex_1())
+          .child(segment("initial-row", "Side by side", this.axis === "row", cx => { this.axis = "row"; cx.notify(); }))
+          .child(segment("initial-column", "Top to bottom", this.axis === "column", cx => { this.axis = "column"; cx.notify(); })))))
+      .child(v_flex().id("agent-choices").flex_1().min_h(0).px(12).py(6).overflow_y_scrollbar().gap(3)
         .when(!choices.length, el => el.child(div().p(12).child("No sessions available.")))
         .children(choices.map(a => {
           const selected = this.picks.includes(a.key);
-          return h_flex().id(`choose-${a.key}`).p(10).gap(8).rounded(6).cursor_pointer()
-            .bg(selected ? t.selected : t.background).hover(s => s.bg(t.hover))
+          return h_flex().id(`choose-${a.key}`).flex_none().px(10).py(6).items_center().gap(8).rounded(5)
+            .border(1).border_color(selected ? t.accent : t.popover)
+            .bg(selected ? t.selected : t.popover).when(!a.disabled, el => el.cursor_pointer().hover(s => s.bg(t.hover)))
             .on_click((_e, cx) => {
               if (a.disabled) return;
               this.picks = selected ? this.picks.filter(x => x !== a.key) : multiple ? [...this.picks, a.key] : [a.key];
               cx.notify();
             })
-            .child(div().flex_none().child(selected ? `[${this.picks.indexOf(a.key) + 1}]` : "[ ]"))
+            .child(h_flex().size(20).items_center().justify_center().rounded(5).border(1)
+              .border_color(selected ? t.accent : t.border).text_size(12).child(selected ? String(this.picks.indexOf(a.key) + 1) : ""))
+            .when(Boolean(a.program?.icon), el => el.child(favoriteMark({kind:"Agent",program:a.program}, {}, false, t)))
             .child(v_flex().flex_1().min_w(0)
-              .child(div().truncate().child(a.name))
+              .child(div().truncate().font_semibold().text_color(a.disabled ? t.dim : t.foreground).child(a.name))
               .child(div().text_size(11).text_color(t.muted).truncate().child(a.detail)))
             .child(div().flex_none().text_size(12).text_color(t[a.status] || t.muted).child(a.status));
         })))
-      .child(div().text_size(12).text_color(t.muted).child(`${this.picks.length} selected. Removing a view does not stop its agent.`))
-      .child(h_flex().justify_end()
+      .child(h_flex().flex_none().items_center().px(16).py(9).gap(6).border_t(1).border_color(t.border)
+        .child(div().flex_1().text_size(12).text_color(t.muted).child(`${this.picks.length} selected`))
         .when(multiple && valid, row => row.child(this.button("save-selection", "Save as Favorite…", c => {
           const picks = this.picks.map(address => {
             const a = sources.find(item => item.address === address);
@@ -176,7 +182,7 @@ export default class AgentWorkspace extends Tabs {
           this.showFavorites = true;
           c.notify();
         })))
-        .child(this.button("cancel-agents", "Cancel", () => closeOverlay(p.overlay)))
+        .child(this.button("cancel-agents", "Cancel", () => closeOverlay(p.overlay)).border(1).border_color(t.border))
         .child(this.button("apply-agents", multiple ? "Open Agents View" : mode === "replace" ? "Replace view" : "Apply", () => {
           if (mode === "swap") { if (request("swap", { target, payload: this.picks[0] })) closeOverlay(p.overlay); return; }
           const live = shellMode ? sources : agents(), machines = spaces();
@@ -186,6 +192,6 @@ export default class AgentWorkspace extends Tabs {
             machine: machines.find(s => s.id === a.space)?.machine || null }));
           const ok = multiple ? request("show", { picks, axis: this.axis }) : request(mode, { target, payload: picks[0] });
           if (ok) closeOverlay(p.overlay);
-        }, valid)));
+        }, valid).px(14).bg(valid ? t.accent : t.raised).text_color(valid ? t.background : t.dim)));
   }
 }

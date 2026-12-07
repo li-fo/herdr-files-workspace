@@ -25,10 +25,10 @@ export function savedViews(view, props) {
     cx.notify();
     return view.nameError ? null : value;
   }
-  return v_flex().size_full().p(16).gap(8).bg(t.background)
-    .child(div().text_size(18).child("Favorite layouts"))
-    .child(h_flex().gap(6).items_center()
-      .child(Input.new(view.favoriteName).flex_1().min_w(0).h(30).px(8).bg(t.raised))
+  return v_flex().size_full().bg(t.popover).text_color(t.foreground)
+    .child(div().px(16).py(12).border_b(1).border_color(t.border).text_size(16).font_semibold().child("Favorite layouts"))
+    .child(h_flex().px(16).py(10).gap(6).items_center()
+      .child(Input.new(view.favoriteName).flex_1().min_w(0).h(30).px(8).rounded(5).bg(t.raised))
       .child(button("save-favorite", view.renaming ? "Save name" : "Save " + source, cx => {
         const title = name(cx);
         if (!title) return;
@@ -38,10 +38,10 @@ export function savedViews(view, props) {
         view.favoriteName.set_value("");
         save(next,cx);
       }, Boolean(view.renaming || snapshot?.tree))))
-    .when(Boolean(view.nameError), el => el.child(div().child(view.nameError)))
-    .child(v_flex().id("favorite-layout-list").flex_1().min_h(0).overflow_y_scrollbar().gap(6)
+    .when(Boolean(view.nameError), el => el.child(div().px(16).child(view.nameError)))
+    .child(v_flex().id("favorite-layout-list").flex_1().min_h(0).px(16).py(6).overflow_y_scrollbar().gap(6)
       .when(!entries.length, el => el.child(div().text_color(t.muted).child("No favorite layouts yet.")))
-      .children(entries.map(e => h_flex().id("layout-"+e.id).p(6).items_center().gap(3).bg(t.raised)
+      .children(entries.map(e => h_flex().id("layout-"+e.id).flex_none().p(6).items_center().gap(3).rounded(5).border(1).border_color(t.border)
         .child(v_flex().flex_1().min_w(0)
           .child(div().truncate().child(e.name))
           .child(div().text_size(11).text_color(t.muted).truncate().child(
@@ -63,7 +63,7 @@ export function savedViews(view, props) {
           if (view.renaming === e.id) { view.renaming = null; view.favoriteName.set_value(""); }
           save(entries.filter(item => item.id !== e.id),cx);
         })))))
-    .child(h_flex().justify_end().child(button("back-favorites",props.mode === "favorites" ? "Done" : "Back",cx => {
+    .child(h_flex().flex_none().px(16).py(9).border_t(1).border_color(t.border).justify_end().child(button("back-favorites",props.mode === "favorites" ? "Done" : "Back",cx => {
       if (props.mode === "favorites") closeOverlay(props.overlay);
       else { view.showFavorites = false; view.favoriteSource = null; cx.notify(); }
     })));
