@@ -1,6 +1,6 @@
 // Pane actions follow Herdr's shipped menu (Apache-2.0).
 import { div } from "gpui-kit";
-import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
+import { h_flex, v_flex, Textarea, TextareaState, h_resizable, v_resizable, resizable_panel } from "gpui-base";
 import { agents, closeOverlay, exec, focused, notify, openOverlay, panes, run, shared, setShared, spaces, terminals, theme } from "herdr";
 import { favoriteMark } from "./favorites.js";
 import * as host from "herdr";
@@ -121,18 +121,8 @@ export class SelectionHandoff {
     const copiedSelection = this.canCopySource() ||
       (this.nativeSource && active?.terminal === this.props.target.terminal);
     if (copiedSelection) run("terminal.copy");
-    openOverlay({ mod, kind:"dialog", width:580, height:550,
+    openOverlay({ mod, kind:"dialog", width:760, height:570,
       props:{ role:"selection-handoff", source:this.props.target.terminal, copiedSelection } });
-  }
-
-  resize(axis) {
-    const p = this.props;
-    const wide = axis === "width" ? !p.wide : Boolean(p.wide);
-    const tall = axis === "height" ? !p.tall : Boolean(p.tall);
-    openOverlay({ mod, kind:"dialog", width:wide ? 0.94 : 580, height:tall ? 0.94 : 550,
-      props:{ role:p.role, source:p.source, copiedSelection:p.copiedSelection, wide, tall,
-        draft:this.input.value(), recipient:this.target } });
-    closeOverlay(p.overlay);
   }
 
   menu(cx) {
@@ -220,14 +210,9 @@ export class SelectionHandoff {
     const canSend = !this.busy && ready(target);
     return v_flex().size_full().bg(t.popover)
       .child(v_flex().flex_none().px(16).py(10).gap(4).border_b(1).border_color(t.border)
-        .child(h_flex().items_center().justify_between()
-          .child(div().text_size(16).font_semibold().child("Send selection to agent"))
-          .child(h_flex().gap(4)
-            .child(button("resize-width",this.props.wide ? "Width −" : "Width +",()=>this.resize("width")))
-            .child(button("resize-height",this.props.tall ? "Height −" : "Height +",()=>this.resize("height")))))
+        .child(div().text_size(16).font_semibold().child("Send selection to agent"))
         .child(div().text_size(12).text_color(t.muted).child("From: " + this.sender)))
-      .child(v_flex().px(16).py(8).gap(5).when(this.props.tall, el=>el.flex_1().min_h(0))
-        .when(!this.props.tall, el=>el.flex_none())
+      .child(v_flex().px(16).py(8).gap(5).flex_none()
         .child(h_flex().items_center().justify_between().child(label("Message"))
           .child(button("paste-copied-text","Paste copied text", c => {
             const text = c.read_from_clipboard();
@@ -237,12 +222,18 @@ export class SelectionHandoff {
           }, !this.busy).text_size(12)))
         .when(!this.props.copiedSelection, el => el.child(div().text_size(12).text_color(t.muted).child(this.clipboardDraft
           ? "Loaded from clipboard. Check that it matches your selection."
-          : "Shift-drag to select terminal text, or paste copied text here.")))
-        .child(div().w_full().when(this.props.tall, el=>el.flex_1().min_h(0))
-          .when(!this.props.tall, el=>el.h(124)).child(Textarea.new(this.input).w_full().h_full().px(10).py(6).rounded(5).bg(t.raised))))
-      .child(v_flex().id("handoff-recipients").px(16).py(6).gap(3).flex_1().min_h(0)
-        .border_t(1).border_color(t.border).overflow_y_scrollbar()
-        .when(!choices.length,el=>el.child("No other agent is available.")).children(rows))
+          : "Shift-drag to select terminal text, or paste copied text here."))))
+      .child(v_resizable("handoff-message-height").w_full().flex_1().min_h(0)
+        .child(resizable_panel().size(146).size_range(68, 1200).child(
+          h_resizable("handoff-message-width").size_full()
+            .child(resizable_panel().size(550).size_range(160, 1600).child(
+              div().size_full().px(8).py(3).child(Textarea.new(this.input).w_full().h_full()
+                .px(10).py(6).rounded(5).bg(t.raised))))
+            .child(resizable_panel().size_range(8, 1600).child(div()))))
+        .child(resizable_panel().size_range(74, 1600).child(
+          v_flex().id("handoff-recipients").size_full().px(16).py(6).gap(3)
+            .border_t(1).border_color(t.border).overflow_y_scrollbar()
+            .when(!choices.length,el=>el.child("No other agent is available.")).children(rows))))
       .child(h_flex().flex_none().px(16).py(9).gap(8).justify_end().border_t(1).border_color(t.border)
         .child(button("cancel","Cancel",()=>closeOverlay(this.props.overlay),!this.busy).border(1).border_color(t.border))
         .child(button("send","Send",c=>this.send(c),canSend).px(16).bg(canSend ? t.accent : t.raised)
