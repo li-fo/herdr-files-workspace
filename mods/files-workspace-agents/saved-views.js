@@ -1,5 +1,5 @@
 import { div } from "gpui-kit";
-import { h_flex, v_flex, Input, InputState } from "gpui-base";
+import { h_flex, v_flex, Input } from "gpui-base";
 import { theme, closeOverlay, shared } from "herdr";
 import { KEY, leaves } from "./split.js";
 import { currentState, request } from "./actions.js";
@@ -13,7 +13,6 @@ export function savedViews(view, props) {
   const snapshot = view.favoriteSource || (active.tree ? active : last);
   const source = view.favoriteSource ? "selection" : active.tree ? "current view" : "last view";
   const button = (...args) => view.button(...args);
-  view.favoriteName ??= InputState.new({placeholder:"Favorite name"});
   function save(next, cx) {
     localStorage.setItem(key, JSON.stringify(next));
     view.confirmDelete = null;

@@ -98,7 +98,7 @@ let properties={role:'picker',mode:'create',overlay:'picker'},selected,closed=fa
 const agentList=picks.map((p,i)=>({...p,space:'space'+i,space_name:p.name,status:'idle'}));
 const source=read('main.js').replace(/^import .*;\r?\n/gm,'').replace('export default class','class');
 const cx={stop_propagation(){},notify(){}};
-const uiHost={localStorage:{getItem:()=>null},Tabs:class{},panes:()=>[],svg:element,showNormal:()=>{},div:element,h_flex:element,v_flex:element,
+const uiHost={InputState:{new:()=>({text:"",value(){return this.text;},set_value(v){this.text=v;}})},localStorage:{getItem:()=>null},Tabs:class{},panes:()=>[],svg:element,showNormal:()=>{},div:element,h_flex:element,v_flex:element,
  props:()=>properties,agents:()=>agentList,spaces:()=>[],shared:key=>key===KEY ? store : sharedViews.get(key),
  state,leaves,KEY,MOD:split.MOD,theme:()=>({}),terminals:()=>[],
  request:(action,args)=>{selected={action,...args};return true;},closeOverlay:()=>{closed=true;},
@@ -179,10 +179,11 @@ assert.deepEqual(plain(values.get(KEY)),reopened);
 const managerSource=read("saved-views.js").replace(/^import .*;$/gm,"").replace("export function","function");
 const manager=vm.runInNewContext(managerSource+"\nsavedViews",{
  ...uiHost,localStorage,currentState:()=>recalled,Input:{new:element},
- InputState:{new:()=>({text:"",value(){return this.text;},set_value(v){this.text=v;}})}
+ InputState:{new:()=>assert.fail("Cannot create input state during render")}
 });
 const page=()=>manager(picker,{mode:"favorites"});
-page();picker.favoriteName.set_value("Ports");node(page(),"save-favorite").events.click({},cx);
+assert.ok(picker.favoriteName);
+assert.ok(node(page(),"save-favorite"));picker.favoriteName.set_value("Ports");node(page(),"save-favorite").events.click({},cx);
 const layouts=()=>JSON.parse(localStorage.getItem(KEY+".favorite-layouts"));
 const id=layouts()[0].id;
 node(page(),"rename-"+id).events.click({},cx);picker.favoriteName.set_value("Mac + Win");

@@ -1,6 +1,6 @@
 import { div, svg } from "gpui-kit";
 import * as host from "herdr";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex, v_flex, InputState } from "gpui-base";
 import { agents, spaces, props, theme, shared, setShared, run, closeOverlay, nextCommand, terminals, panes, openOverlay } from "herdr";
 import { SelectionHandoff, drainHandoffs } from "./selection-handoff.js";
 import { savedViews } from "./saved-views.js";
@@ -47,6 +47,9 @@ export default class AgentWorkspace extends Tabs {
           cx.notify();
         }
       });
+    }
+    if (p.role === "picker" && ["create", "favorites"].includes(p.mode || "create")) {
+      this.favoriteName = InputState.new({placeholder:"Favorite name"});
     }
     this.picks = [];
     this.axis = "row";
