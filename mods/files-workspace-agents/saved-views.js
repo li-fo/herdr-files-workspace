@@ -1,8 +1,32 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
-import { theme, closeOverlay, shared } from "herdr";
+import { theme, closeOverlay, shared, setShared, appHome } from "herdr";
 import { KEY, leaves } from "./split.js";
+import { readdir, readFile } from "fs/promises";
 import { currentState, request } from "./actions.js";
+
+// Older picker overlays each wrote into a different props-scoped store.
+export async function recoverFavoriteLayouts() {
+  const key = KEY + ".favorite-layouts";
+  if (shared(key) != null) return;
+  let saved = localStorage.getItem(key);
+  if (saved == null) {
+    const dir = appHome() + "/data/files-workspace-agents";
+    const entries = new Map();
+    for (const file of await readdir(dir)) {
+      if (!/^store-[0-9a-f]+\.json$/.test(file)) continue;
+      const store = JSON.parse(await readFile(dir + "/" + file, "utf8"));
+      for (const entry of JSON.parse(store[key] || "[]")) {
+        if (entry.id && entry.name && entry.snapshot?.tree) entries.set(entry.id, entry);
+      }
+    }
+    saved = JSON.stringify([...entries.values()]);
+  }
+  if (shared(key) == null) {
+    localStorage.setItem(key, saved);
+    setShared(key, saved);
+  }
+}
 
 export function savedViews(view, props) {
   const t = theme();

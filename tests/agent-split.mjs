@@ -176,7 +176,7 @@ const reopened=plain(values.get(KEY));
 const missing=state({version:2,tree:split.newTree([{address:"gone"}])});
 queued.request("restore",{snapshot:missing});await queued.applyRequest();
 assert.deepEqual(plain(values.get(KEY)),reopened);
-const managerSource=read("saved-views.js").replace(/^import .*;$/gm,"").replace("export function","function");
+const managerSource=read("saved-views.js").replace("export async function","async function").replace(/^import .*;$/gm,"").replace("export function","function");
 const manager=vm.runInNewContext(managerSource+"\nsavedViews",{
  ...uiHost,shared:key=>values.get(key),request:(action,args)=>{
    if(action==="save-layouts") return queued.request(action,args);
@@ -184,6 +184,15 @@ const manager=vm.runInNewContext(managerSource+"\nsavedViews",{
  },currentState:()=>recalled,Input:{new:element},
  InputState:{new:()=>assert.fail("Cannot create input state during render")}
 });
+const legacyKey=KEY+".favorite-layouts";
+let imported=null;
+const migrate=vm.runInNewContext(managerSource+"\nrecoverFavoriteLayouts",{
+ KEY,shared:()=>imported,setShared:(_,v)=>{imported=v;},appHome:()=>"/herdr",
+ localStorage:{getItem:()=>null,setItem(){}},readdir:()=>["store-a.json","store-b.json","store.json"],
+ readFile:path=>JSON.stringify({[legacyKey]:JSON.stringify([{id:path,name:path,snapshot:recalled}])})
+});
+await migrate();assert.equal(JSON.parse(imported).length,2);
+imported="[]";await migrate();assert.equal(imported,"[]","Deleted layouts must stay deleted");
 const page=()=>manager(picker,{mode:"favorites"});
 assert.ok(picker.favoriteName);
 node(page(),"save-favorite").events.click({},cx);assert.equal(values.get(KEY+".favorite-layouts"),undefined);picker.favoriteName.set_value("Ports");node(page(),"save-favorite").events.click({},cx);

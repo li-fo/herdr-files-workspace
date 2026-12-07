@@ -3,7 +3,7 @@ import * as host from "herdr";
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { agents, spaces, props, theme, shared, setShared, run, closeOverlay, nextCommand, terminals, panes, openOverlay } from "herdr";
 import { SelectionHandoff, drainHandoffs } from "./selection-handoff.js";
-import { savedViews } from "./saved-views.js";
+import { savedViews, recoverFavoriteLayouts } from "./saved-views.js";
 import Tabs from "./tabs.js";
 import { favorites, favoriteMark } from "./favorites.js";
 import { KEY, MOD, state, leaves, newTree } from "./split.js";
@@ -20,14 +20,13 @@ export default class AgentWorkspace extends Tabs {
     }
     if (!props()?.role || props().role === "tabs") {
       super.init();
-      const favoriteKey = KEY + ".favorite-layouts";
-      const storedFavorites = localStorage.getItem(favoriteKey);
-      if (storedFavorites != null) setShared(favoriteKey, storedFavorites);
       const lastView = localStorage.getItem(KEY + ".last-view");
       if (lastView) setShared(KEY + ".last-view", lastView);
       setShared(KEY + ".keep-on-space-change", localStorage.getItem("keep-on-space-change") === "true");
       resetRequests();
       cx.spawn(async cx => {
+        try { await recoverFavoriteLayouts(); }
+        catch (error) { host.notify({title:"Could not load favorite layouts", body:String(error), level:"error"}); }
         for (;;) {
           const command = await nextCommand();
           if (command === "send-handoff" && !this.delivering) {
@@ -37,6 +36,7 @@ export default class AgentWorkspace extends Tabs {
               finally { this.delivering = false; }
             });
           }
+          if (command === "favorite-layouts") choose("favorites");
           if (command === "choose") choose();
           if (command === "show") await showSplit();
           if (command === "normal") showNormal();
