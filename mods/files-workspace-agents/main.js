@@ -20,6 +20,9 @@ export default class AgentWorkspace extends Tabs {
     }
     if (!props()?.role || props().role === "tabs") {
       super.init();
+      const favoriteKey = KEY + ".favorite-layouts";
+      const storedFavorites = localStorage.getItem(favoriteKey);
+      if (storedFavorites != null) setShared(favoriteKey, storedFavorites);
       const lastView = localStorage.getItem(KEY + ".last-view");
       if (lastView) setShared(KEY + ".last-view", lastView);
       setShared(KEY + ".keep-on-space-change", localStorage.getItem("keep-on-space-change") === "true");
@@ -49,7 +52,8 @@ export default class AgentWorkspace extends Tabs {
       });
     }
     if (p.role === "picker" && ["create", "favorites"].includes(p.mode || "create")) {
-      this.favoriteName = InputState.new({placeholder:"Favorite name"});
+      this.favoriteName = InputState.new({placeholder:"Enter a favorite name"});
+      this.favoriteName.on("change", (_event, c) => c.notify());
     }
     this.picks = [];
     this.axis = "row";

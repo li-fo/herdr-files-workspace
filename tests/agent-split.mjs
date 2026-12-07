@@ -98,7 +98,7 @@ let properties={role:'picker',mode:'create',overlay:'picker'},selected,closed=fa
 const agentList=picks.map((p,i)=>({...p,space:'space'+i,space_name:p.name,status:'idle'}));
 const source=read('main.js').replace(/^import .*;\r?\n/gm,'').replace('export default class','class');
 const cx={stop_propagation(){},notify(){}};
-const uiHost={InputState:{new:()=>({text:"",value(){return this.text;},set_value(v){this.text=v;}})},localStorage:{getItem:()=>null},Tabs:class{},panes:()=>[],svg:element,showNormal:()=>{},div:element,h_flex:element,v_flex:element,
+const uiHost={InputState:{new:()=>({text:"",on(){},value(){return this.text;},set_value(v){this.text=v;}})},localStorage:{getItem:()=>null},Tabs:class{},panes:()=>[],svg:element,showNormal:()=>{},div:element,h_flex:element,v_flex:element,
  props:()=>properties,agents:()=>agentList,spaces:()=>[],shared:key=>key===KEY ? store : sharedViews.get(key),
  state,leaves,KEY,MOD:split.MOD,theme:()=>({}),terminals:()=>[],
  request:(action,args)=>{selected={action,...args};return true;},closeOverlay:()=>{closed=true;},
@@ -178,21 +178,25 @@ queued.request("restore",{snapshot:missing});await queued.applyRequest();
 assert.deepEqual(plain(values.get(KEY)),reopened);
 const managerSource=read("saved-views.js").replace(/^import .*;$/gm,"").replace("export function","function");
 const manager=vm.runInNewContext(managerSource+"\nsavedViews",{
- ...uiHost,localStorage,currentState:()=>recalled,Input:{new:element},
+ ...uiHost,shared:key=>values.get(key),request:(action,args)=>{
+   if(action==="save-layouts") return queued.request(action,args);
+   return uiHost.request(action,args);
+ },currentState:()=>recalled,Input:{new:element},
  InputState:{new:()=>assert.fail("Cannot create input state during render")}
 });
 const page=()=>manager(picker,{mode:"favorites"});
 assert.ok(picker.favoriteName);
-assert.ok(node(page(),"save-favorite"));picker.favoriteName.set_value("Ports");node(page(),"save-favorite").events.click({},cx);
+node(page(),"save-favorite").events.click({},cx);assert.equal(values.get(KEY+".favorite-layouts"),undefined);picker.favoriteName.set_value("Ports");node(page(),"save-favorite").events.click({},cx);
+await queued.applyRequest();
 const layouts=()=>JSON.parse(localStorage.getItem(KEY+".favorite-layouts"));
 const id=layouts()[0].id;
 node(page(),"rename-"+id).events.click({},cx);picker.favoriteName.set_value("Mac + Win");
-node(page(),"save-favorite").events.click({},cx);assert.equal(layouts()[0].name,"Mac + Win");
+node(page(),"save-favorite").events.click({},cx);await queued.applyRequest();assert.equal(layouts()[0].name,"Mac + Win");
 picker.favoriteSource=saved;node(page(),"update-"+id).events.click({},cx);
-assert.deepEqual(layouts()[0].snapshot,plain(saved));
+await queued.applyRequest();assert.deepEqual(layouts()[0].snapshot,plain(saved));
 node(page(),"open-"+id).events.click({},cx);assert.equal(selected.action,"restore");
 node(page(),"delete-"+id).events.click({},cx);node(page(),"delete-"+id).events.click({},cx);
-assert.deepEqual(layouts(),[]);
+await queued.applyRequest();assert.deepEqual(layouts(),[]);
 console.log("PASS last-view restore, unavailable sessions and favorite layout CRUD");
 
 panelStore.set('panels', JSON.stringify({legacy:'files'}));

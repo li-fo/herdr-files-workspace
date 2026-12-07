@@ -26,6 +26,11 @@ export async function applyRequest() {
     if (!raw) return;
     const r = JSON.parse(raw);
     if (r.action === "show") await showSplit(r.picks, r.axis);
+    else if (r.action === "save-layouts") {
+      const key = KEY + ".favorite-layouts";
+      localStorage.setItem(key, r.entries);
+      setShared(key, r.entries);
+    }
     else if (r.action === "restore") {
       const saved = state(r.snapshot);
       const available = new Set(terminals().map(t => t.address));

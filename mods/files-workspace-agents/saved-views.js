@@ -7,38 +7,35 @@ import { currentState, request } from "./actions.js";
 export function savedViews(view, props) {
   const t = theme();
   const key = KEY + ".favorite-layouts";
-  const entries = JSON.parse(localStorage.getItem(key) || "[]");
+  const entries = JSON.parse(shared(key) || "[]");
   const active = currentState();
   const last = JSON.parse(shared(KEY + ".last-view") || "null");
   const snapshot = view.favoriteSource || (active.tree ? active : last);
   const source = view.favoriteSource ? "selection" : active.tree ? "current view" : "last view";
   const button = (...args) => view.button(...args);
   function save(next, cx) {
-    localStorage.setItem(key, JSON.stringify(next));
+    if (!request("save-layouts", {entries:JSON.stringify(next)})) return false;
     view.confirmDelete = null;
     cx.notify();
+    return true;
   }
-  function name(cx) {
-    const value = view.favoriteName.value().trim();
-    view.nameError = !value || entries.some(e => e.name === value && e.id !== view.renaming)
-      ? "Enter a unique favorite name." : "";
-    cx.notify();
-    return view.nameError ? null : value;
-  }
+  const title = view.favoriteName.value().trim();
+  const duplicate = entries.some(e => e.name === title && e.id !== view.renaming);
+  const canSave = Boolean(title && !duplicate && (view.renaming || snapshot?.tree));
   return v_flex().size_full().bg(t.popover).text_color(t.foreground)
     .child(div().px(16).py(12).border_b(1).border_color(t.border).text_size(16).font_semibold().child("Favorite layouts"))
     .child(h_flex().px(16).py(10).gap(6).items_center()
       .child(Input.new(view.favoriteName).flex_1().min_w(0).h(30).px(8).rounded(5).bg(t.raised))
       .child(button("save-favorite", view.renaming ? "Save name" : "Save " + source, cx => {
-        const title = name(cx);
-        if (!title) return;
+        if (!canSave) return;
         const next = view.renaming ? entries.map(e => e.id === view.renaming ? {...e,name:title} : e)
           : [...entries,{id:Date.now().toString(36),name:title,snapshot}];
+        if (!save(next,cx)) return;
         view.renaming = null;
         view.favoriteName.set_value("");
-        save(next,cx);
-      }, Boolean(view.renaming || snapshot?.tree))))
-    .when(Boolean(view.nameError), el => el.child(div().px(16).child(view.nameError)))
+      }, canSave).px(14).bg(canSave ? t.accent : t.raised).text_color(canSave ? t.background : t.dim)))
+
+    .when(duplicate, el => el.child(div().px(16).child("A favorite with this name already exists.")))
     .child(v_flex().id("favorite-layout-list").flex_1().min_h(0).px(16).py(6).overflow_y_scrollbar().gap(6)
       .when(!entries.length, el => el.child(div().text_color(t.muted).child("No favorite layouts yet.")))
       .children(entries.map(e => h_flex().id("layout-"+e.id).flex_none().p(6).items_center().gap(3).rounded(5).border(1).border_color(t.border)
@@ -52,7 +49,6 @@ export function savedViews(view, props) {
         .child(button("rename-"+e.id,"Rename",cx => {
           view.renaming = e.id;
           view.favoriteName.set_value(e.name);
-          view.nameError = "";
           cx.notify();
         }))
         .child(button("update-"+e.id,"Replace",cx => {
