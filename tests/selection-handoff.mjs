@@ -72,3 +72,15 @@ for (const [visible, app, expectedKeys] of [[screen,"codex",1],[screen+"","claud
   assert.equal(await recover(address,text,{started:false,turn:5}),Boolean(expectedKeys));
   assert.equal(keysSent,expectedKeys);
 }
+
+let resized = draft;
+for (const [axis,width,height] of [["width",0.94,550],["height",0.94,0.94],["width",580,0.94],["height",580,550]]) {
+  resized.input.set_value("");
+  resized.resize(axis);
+  const spec = opened.pop();
+  assert.equal(spec.width,width);
+  assert.equal(spec.height,height);
+  resized = new Handoff({},spec.props,cx);
+  assert.equal(resized.target,address);
+  assert.equal(resized.input.value(),"");
+}

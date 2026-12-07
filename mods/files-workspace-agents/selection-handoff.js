@@ -92,7 +92,8 @@ export class SelectionHandoff {
     this.at = 0;
     if (props.role === "selection-handoff") {
       this.input = TextareaState.new({ rows: 7 });
-      const initialText = cx.read_from_clipboard() ?? "";
+      const initialText = props.draft ?? cx.read_from_clipboard() ?? "";
+      this.target = props.recipient;
       this.input.set_value(initialText);
       this.clipboardDraft = !props.copiedSelection && Boolean(initialText);
       const ss = spaces();
@@ -122,6 +123,16 @@ export class SelectionHandoff {
     if (copiedSelection) run("terminal.copy");
     openOverlay({ mod, kind:"dialog", width:580, height:550,
       props:{ role:"selection-handoff", source:this.props.target.terminal, copiedSelection } });
+  }
+
+  resize(axis) {
+    const p = this.props;
+    const wide = axis === "width" ? !p.wide : Boolean(p.wide);
+    const tall = axis === "height" ? !p.tall : Boolean(p.tall);
+    openOverlay({ mod, kind:"dialog", width:wide ? 0.94 : 580, height:tall ? 0.94 : 550,
+      props:{ role:p.role, source:p.source, copiedSelection:p.copiedSelection, wide, tall,
+        draft:this.input.value(), recipient:this.target } });
+    closeOverlay(p.overlay);
   }
 
   menu(cx) {
@@ -209,9 +220,14 @@ export class SelectionHandoff {
     const canSend = !this.busy && ready(target);
     return v_flex().size_full().bg(t.popover)
       .child(v_flex().flex_none().px(16).py(10).gap(4).border_b(1).border_color(t.border)
-        .child(div().text_size(16).font_semibold().child("Send selection to agent"))
+        .child(h_flex().items_center().justify_between()
+          .child(div().text_size(16).font_semibold().child("Send selection to agent"))
+          .child(h_flex().gap(4)
+            .child(button("resize-width",this.props.wide ? "Width −" : "Width +",()=>this.resize("width")))
+            .child(button("resize-height",this.props.tall ? "Height −" : "Height +",()=>this.resize("height")))))
         .child(div().text_size(12).text_color(t.muted).child("From: " + this.sender)))
-      .child(v_flex().px(16).py(8).gap(5).flex_none()
+      .child(v_flex().px(16).py(8).gap(5).when(this.props.tall, el=>el.flex_1().min_h(0))
+        .when(!this.props.tall, el=>el.flex_none())
         .child(h_flex().items_center().justify_between().child(label("Message"))
           .child(button("paste-copied-text","Paste copied text", c => {
             const text = c.read_from_clipboard();
@@ -222,7 +238,8 @@ export class SelectionHandoff {
         .when(!this.props.copiedSelection, el => el.child(div().text_size(12).text_color(t.muted).child(this.clipboardDraft
           ? "Loaded from clipboard. Check that it matches your selection."
           : "Shift-drag to select terminal text, or paste copied text here.")))
-        .child(Textarea.new(this.input).w_full().h(124).px(10).py(6).rounded(5).bg(t.raised)))
+        .child(div().w_full().when(this.props.tall, el=>el.flex_1().min_h(0))
+          .when(!this.props.tall, el=>el.h(124)).child(Textarea.new(this.input).w_full().h_full().px(10).py(6).rounded(5).bg(t.raised))))
       .child(v_flex().id("handoff-recipients").px(16).py(6).gap(3).flex_1().min_h(0)
         .border_t(1).border_color(t.border).overflow_y_scrollbar()
         .when(!choices.length,el=>el.child("No other agent is available.")).children(rows))
