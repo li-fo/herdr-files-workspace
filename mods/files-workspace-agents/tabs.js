@@ -165,7 +165,7 @@ export default class Tabs extends View {
           .border(1).border_color(splitActive ? t.border : t.chrome).bg(splitActive ? t.raised : t.chrome)
           .text_size(12.8).text_color(splitActive ? t.foreground : t.muted)
           .on_mouse_down("left", stop).on_click(() => request("show"))
-          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: MOD, kind: "popup", width: 340, height: 64, props: { role: "view-settings" } }); })
+          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: MOD, kind: "popup", width: 340, height: 100, props: { role: "view-settings" } }); })
           .child(svg("mods/pane/split-right.svg").size(14).flex_none())
           .child("Agents View")
           .child(div().id("agent-split-close").on_mouse_down("left", stop)

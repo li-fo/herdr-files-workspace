@@ -3,9 +3,10 @@ import * as host from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, spaces, props, theme, shared, setShared, run, closeOverlay, nextCommand, terminals, panes, openOverlay } from "herdr";
 import { SelectionHandoff, drainHandoffs } from "./selection-handoff.js";
+import { savedViews } from "./saved-views.js";
 import Tabs from "./tabs.js";
 import { favorites } from "./favorites.js";
-import { KEY, MOD, state, leaves } from "./split.js";
+import { KEY, MOD, state, leaves, newTree } from "./split.js";
 import { choose, showSplit, showNormal, closeSplit, request, applyRequest, resetRequests } from "./actions.js";
 
 export default class AgentWorkspace extends Tabs {
@@ -48,7 +49,7 @@ export default class AgentWorkspace extends Tabs {
     this.picks = [];
     this.axis = "row";
   }
-  close() { this.handoff?.input?.release(); this.scroll?.release(); }
+  close() { this.favoriteName?.release(); this.handoff?.input?.release(); this.scroll?.release(); }
   button(id, text, action, enabled = true) {
     const t = theme();
     return div().id(id).px(8).py(5).rounded(5).flex_none().cursor_pointer()
@@ -64,6 +65,7 @@ export default class AgentWorkspace extends Tabs {
     if (role === "view-settings") {
       const keep = shared(KEY + ".keep-on-space-change") === true;
       return v_flex().size_full().p(7).bg(theme().popover).text_size(13)
+        .child(this.button("manage-layouts", "Favorite layouts…", () => { closeOverlay(p.overlay); choose("favorites"); }))
         .child(this.button("keep-on-space-change", `${keep ? "[✓]" : "[ ]"} Keep Agents View when switching Spaces`, () => {
           run(MOD + ".toggle-follow"); closeOverlay(p.overlay);
         }));
@@ -106,6 +108,7 @@ export default class AgentWorkspace extends Tabs {
         .children(controls.map(([id,label,,action,enabled]) => this.button(id,label,() => { closeOverlay(p.overlay); action(); },enabled)));
     }
     const mode = p.mode || "create", multiple = mode === "create";
+    if (mode === "favorites" || this.showFavorites) return savedViews(this, p);
     const existing = new Set(items.filter(n => n.id !== (mode === "replace" ? target : null)).map(n => n.agent.address));
     const panelList = panes();
     const shellMode = mode !== "swap" && this.shellMode;
@@ -130,7 +133,13 @@ export default class AgentWorkspace extends Tabs {
       .child(div().text_size(18).child(title || "Agents View"))
       .when(mode !== "swap", el => el.child(h_flex().gap(8)
         .children(["Agents","Terminals"].map((label,i) => this.button("source-" + i,
-          (Boolean(shellMode) === Boolean(i) ? "● " : "") + label, cx => { this.shellMode = Boolean(i); this.picks = []; cx.notify(); })))))
+          (Boolean(shellMode) === Boolean(i) ? "● " : "") + label, cx => { this.shellMode = Boolean(i); this.picks = []; cx.notify(); })))
+        .when(multiple, row => row
+          .child(this.button("saved-views", "Favorites", c => { this.showFavorites = true; c.notify(); }))
+          .child(this.button("restore-last", "Restore Last View", () => {
+            const snapshot = localStorage.getItem(KEY + ".last-view");
+            if (snapshot && request("restore", {snapshot:JSON.parse(snapshot)})) closeOverlay(p.overlay);
+          }, Boolean(localStorage.getItem(KEY + ".last-view")))))))
       .when(multiple, el => el.child(h_flex().gap(8)
         .child(this.button("initial-row", `${this.axis === "row" ? "● " : ""}Side by side`, cx => { this.axis = "row"; cx.notify(); }))
         .child(this.button("initial-column", `${this.axis === "column" ? "● " : ""}Top to bottom`, cx => { this.axis = "column"; cx.notify(); }))))
@@ -153,6 +162,15 @@ export default class AgentWorkspace extends Tabs {
         })))
       .child(div().text_size(12).text_color(t.muted).child(`${this.picks.length} selected. Removing a view does not stop its agent.`))
       .child(h_flex().justify_end()
+        .when(multiple && valid, row => row.child(this.button("save-selection", "Save as Favorite…", c => {
+          const picks = this.picks.map(address => {
+            const a = sources.find(item => item.address === address);
+            return {address, name:a.space_name, machine:ss.find(s => s.id === a.space)?.machine || null};
+          });
+          this.favoriteSource = {version:2, tree:newTree(picks,this.axis), open:true, zoom:null};
+          this.showFavorites = true;
+          c.notify();
+        })))
         .child(this.button("cancel-agents", "Cancel", () => closeOverlay(p.overlay)))
         .child(this.button("apply-agents", multiple ? "Open Agents View" : mode === "replace" ? "Replace view" : "Apply", () => {
           if (mode === "swap") { if (request("swap", { target, payload: this.picks[0] })) closeOverlay(p.overlay); return; }

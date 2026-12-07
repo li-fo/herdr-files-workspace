@@ -51,8 +51,10 @@ console.log('PASS migration, stable IDs, mixed splits, swap, ratio capture, zoom
 // Host integration: never spawn/kill/adopt/move sessions, and navigate to exact source pane.
 let current=root,store=null,calls=[],messages=[],liveAgents=[],liveSpaces=[],livePanes=[];
 const actions=read('actions.js').replace(/^import .*;\r?\n/gm,'').replaceAll('export function ','function ').replaceAll('export async function ','async function ');
+const persisted = new Map();
+const localStorage = {getItem:k=>persisted.get(k) ?? null, setItem:(k,v)=>persisted.set(k,v)};
 const api=vm.runInNewContext(actions+'\n({showSplit,closeSplit,showNormal,changeView,goToSpace})',{
- ...split,layout:()=>current,shared:()=>store,spaces:()=>liveSpaces,panes:()=>livePanes,agents:()=>liveAgents,
+ localStorage,...split,layout:()=>current,shared:()=>store,spaces:()=>liveSpaces,panes:()=>livePanes,agents:()=>liveAgents,
  setShared:(key,value)=>{assert.equal(key,KEY);store=value;},
  exec:async (cmd,args)=>{assert.equal(cmd,'herdr-app');assert.equal(args[1],'layout.set');current=JSON.parse(args[2]).layout;return {code:0,stdout:'{"ok":true}'};},
  run:(name,args)=>{calls.push([name,plain(args)]);if(name==='layout.set')current=args.layout;
@@ -75,7 +77,10 @@ assert.deepEqual(calls[2][1],{id:'exact-tab'});assert.deepEqual(calls[3][1],{pan
 assert.deepEqual(plain(store),before);assert.ok(!isSplit(current));
 await api.showSplit();assert.ok(isSplit(current));assert.equal(store.zoom,ids[1]);
 await api.changeView('remove',ids[0]);assert.equal(store.zoom,null);
-await api.closeSplit();assert.deepEqual(plain(current),root);
+assert.equal(await api.closeSplit(),true);
+const recalled = JSON.parse(localStorage.getItem(KEY+".last-view"));
+assert.deepEqual(leaves(recalled.tree).map(n=>n.agent.address),picks.slice(1,3).map(p=>p.address));
+assert.deepEqual(plain(current),root);
 assert.ok(calls.every(([name])=>!['terminal.kill','terminal.open','terminal.keep','pane.close','tab.close','tab.new','pane.split'].includes(name)));
 console.log('PASS source navigation, missing-source safety, retained overview, zoom return, and non-destructive lifecycle');
 
@@ -93,7 +98,7 @@ let properties={role:'picker',mode:'create',overlay:'picker'},selected,closed=fa
 const agentList=picks.map((p,i)=>({...p,space:'space'+i,space_name:p.name,status:'idle'}));
 const source=read('main.js').replace(/^import .*;\r?\n/gm,'').replace('export default class','class');
 const cx={stop_propagation(){},notify(){}};
-const uiHost={Tabs:class{},panes:()=>[],svg:element,showNormal:()=>{},div:element,h_flex:element,v_flex:element,
+const uiHost={localStorage,Tabs:class{},panes:()=>[],svg:element,showNormal:()=>{},div:element,h_flex:element,v_flex:element,
  props:()=>properties,agents:()=>agentList,spaces:()=>[],shared:()=>store,
  state,leaves,KEY,MOD:split.MOD,theme:()=>({}),terminals:()=>[],
  request:(action,args)=>{selected={action,...args};return true;},closeOverlay:()=>{closed=true;},
@@ -146,7 +151,7 @@ console.log('PASS multi-picker, swap picker, deferred header/menu, variable-size
 // A persistent tab copy owns async changes. Popups enqueue before closing.
 const values=new Map([[KEY,plain(saved)]]);let failCli=false,attempts=0;
 const queued=vm.runInNewContext(actions+'\n({request,applyRequest,resetRequests})',{
- ...split,layout:()=>root,shared:key=>values.get(key),setShared:(key,value)=>values.set(key,value),
+ localStorage,terminals:()=>picks,...split,layout:()=>root,shared:key=>values.get(key),setShared:(key,value)=>values.set(key,value),
  spaces:()=>[],panes:()=>[],agents:()=>[],run:()=>{},notify:()=>{},openOverlay:()=>{},
  exec:async()=>{attempts++;return failCli?{code:1,stderr:'rejected'}:{code:0,stdout:'{"ok":true}'};}
 });
@@ -160,6 +165,31 @@ assert.equal(queued.request('close'),true);await queued.applyRequest();
 assert.deepEqual(plain(values.get(KEY)),retained,'failed CLI update keeps saved arrangement');
 assert.equal(values.get(KEY+'.busy'),false,'failure releases busy flag');
 console.log('PASS serialized async requests, host-depth-safe state and failed-layout preservation');
+
+failCli=false;
+queued.request("restore",{snapshot:recalled});await queued.applyRequest();
+assert.deepEqual(state(values.get(KEY)).tree,recalled.tree);
+const reopened=plain(values.get(KEY));
+const missing=state({version:2,tree:split.newTree([{address:"gone"}])});
+queued.request("restore",{snapshot:missing});await queued.applyRequest();
+assert.deepEqual(plain(values.get(KEY)),reopened);
+const managerSource=read("saved-views.js").replace(/^import .*;$/gm,"").replace("export function","function");
+const manager=vm.runInNewContext(managerSource+"\nsavedViews",{
+ ...uiHost,localStorage,currentState:()=>recalled,Input:{new:element},
+ InputState:{new:()=>({text:"",value(){return this.text;},set_value(v){this.text=v;}})}
+});
+const page=()=>manager(picker,{mode:"favorites"});
+page();picker.favoriteName.set_value("Ports");node(page(),"save-favorite").events.click({},cx);
+const layouts=()=>JSON.parse(localStorage.getItem(KEY+".favorite-layouts"));
+const id=layouts()[0].id;
+node(page(),"rename-"+id).events.click({},cx);picker.favoriteName.set_value("Mac + Win");
+node(page(),"save-favorite").events.click({},cx);assert.equal(layouts()[0].name,"Mac + Win");
+picker.favoriteSource=saved;node(page(),"update-"+id).events.click({},cx);
+assert.deepEqual(layouts()[0].snapshot,plain(saved));
+node(page(),"open-"+id).events.click({},cx);assert.equal(selected.action,"restore");
+node(page(),"delete-"+id).events.click({},cx);node(page(),"delete-"+id).events.click({},cx);
+assert.deepEqual(layouts(),[]);
+console.log("PASS last-view restore, unavailable sessions and favorite layout CRUD");
 
 panelStore.set('panels', JSON.stringify({legacy:'files'}));
 const firstBar=new TabController(), secondBar=new TabController();

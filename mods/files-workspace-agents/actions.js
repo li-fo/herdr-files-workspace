@@ -1,4 +1,4 @@
-import { layout, run, shared, setShared, openOverlay, notify, spaces, panes, agents, exec } from "herdr";
+import { layout, run, shared, setShared, openOverlay, notify, spaces, panes, agents, exec, terminals } from "herdr";
 import { KEY, MOD, STACK, SPLIT, state, find, ordinary, withSplit, withoutSplit, captureSizes, leaves, newTree, editTree } from "./split.js";
 const REQUEST = KEY + ".request";
 const BUSY = KEY + ".busy";
@@ -26,6 +26,15 @@ export async function applyRequest() {
     if (!raw) return;
     const r = JSON.parse(raw);
     if (r.action === "show") await showSplit(r.picks, r.axis);
+    else if (r.action === "restore") {
+      const saved = state(r.snapshot);
+      const available = new Set(terminals().map(t => t.address));
+      const missing = leaves(saved.tree).filter(n => !available.has(n.agent.address));
+      if (!saved.tree || missing.length) throw new Error(missing.length
+        ? "Unavailable sessions: " + missing.map(n => n.agent.address).join(", ")
+        : "No saved view is available.");
+      await publish({ ...saved, open:true });
+    }
     else if (r.action === "close") await closeSplit();
     else if (r.action === "origin") goToSpace(r.target);
     else await changeView(r.action, r.target, r.payload);
@@ -44,11 +53,13 @@ function focusNormal() {
 }
 async function publish(value) {
   const current = state(value);
+  const closing = !current.tree && currentState();
   const next = current.tree ? withSplit(layout(), current) : withoutSplit(layout());
   const result = await exec("herdr-app", ["do", "layout.set", JSON.stringify({ layout: next })]);
   if (result.code !== 0) throw new Error(result.stderr || result.stdout || "Cannot update Agents View.");
   const response = JSON.parse(result.stdout);
   if (response.error || response.ok !== true) throw new Error(response.error || "The layout update was not accepted.");
+  if (closing?.tree) localStorage.setItem(KEY + ".last-view", JSON.stringify(closing));
   saveState(current);
   if (!current.tree) focusNormal();
   return true;
