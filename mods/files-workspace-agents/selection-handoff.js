@@ -208,12 +208,13 @@ export class SelectionHandoff {
           [a.program?.name, a.machine, a.id.split("/").pop()].filter(Boolean).join(" · ")))
         .child(div().text_size(12).text_color(t[a.status] ?? t.muted).child(a.status)));
     }
-    const canSend = !this.busy && ready(target);
+    const canSend = !this.busy && Boolean(ready(target));
     const zoom = host.settings().zoom || 1;
     const extent = this.extent || this.dialogSize;
     const width = Math.min(this.dialogSize.width, extent.width);
     const height = Math.min(this.dialogSize.height, extent.height);
-    const card = v_flex().w(width).h(height).rounded(7).border(1).border_color(t.border)
+    const card = v_flex().id("handoff-card").on_click((_e, c) => c.stop_propagation())
+      .w(width).h(height).rounded(7).border(1).border_color(t.border)
       .overflow_hidden().bg(t.popover)
       .child(v_flex().flex_none().px(16).py(10).gap(4).border_b(1).border_color(t.border)
         .child(div().text_size(16).font_semibold().child("Send selection to agent"))
@@ -265,8 +266,7 @@ export class SelectionHandoff {
         c.notify();
       })
       .on_mouse_up("left", () => { this.drag = null; })
-      .child(div().id("handoff-backdrop").absolute().size_full()
-        .on_click(() => closeOverlay(this.props.overlay)))
+      .on_click(() => closeOverlay(this.props.overlay))
       .child(card);
   }
 }

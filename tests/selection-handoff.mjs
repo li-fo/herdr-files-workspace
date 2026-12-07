@@ -13,6 +13,7 @@ const address = "mini01/t7", text = "line one\n\n  line two";
 const cx = { notify() {}, spawn(fn) { pending = fn(cx); }, read_from_clipboard: () => clipboard };
 const store = new Map();
 const {Handoff, drainHandoffs} = vm.runInNewContext(source.replace(/^import .*;$/gm,"").replaceAll("export ","") + "\n({Handoff:SelectionHandoff, drainHandoffs})", {
+  h_flex:element,v_flex:element,div:element,Textarea:{new:element},favoriteMark:element,theme:()=>({}),host:{settings:()=>({})},
   focused:()=>active, openOverlay:p=>opened.push(p), run:name=>calls.push(name),
   favoriteChoices, TextareaState:{new:()=>({set_value(v){this.text=v;}, value(){return this.text;}})},
   spaces:()=>[{id:"mac",name:"peachCut-Mac"},{id:"win",name:"peachCut-Win"}], shared:key=>store.get(key), setShared:(key,value)=>store.set(key,value), terminals:()=>[],
@@ -32,7 +33,37 @@ assert.equal(calls.pop(),"terminal.copy");
 const draft = new Handoff({}, {...opened.pop().props,overlay:"dialog"},cx);
 assert.equal(draft.input.value(),text);
 assert.deepEqual(Array.from(draft.recipients(),a=>a.id),[address]);
-draft.target = address;
+// Dispatch through the rendered row and its ancestors, as a GPUI click bubbles.
+const rendered = new Map();
+function element() {
+  const node = { parent:null, click:null };
+  const el = new Proxy(node,{get(target,key) {
+    if (key in target) return target[key];
+    return (...args) => {
+      if (key === "id") rendered.set(args[0],el);
+      if (key === "on_click") node.click=args[0];
+      if (key === "when" && args[0]) args[1](el);
+      if (key === "child" || key === "children") {
+        for (const child of args.flat()) if (child && typeof child === "object") child.parent=el;
+      }
+      return el;
+    };
+  }});
+  return el;
+}
+draft.view.button=(id,_label,_action,enabled)=>{ const el=element().id(id); el.enabled=enabled; return el; };
+draft.render(cx);
+assert.equal(rendered.get("send").enabled,false);
+let stopped=false;
+for(let el=rendered.get("to-"+address); el && !stopped; el=el.parent) {
+  el.click?.({}, {...cx,stop_propagation(){stopped=true;}});
+}
+assert.equal(draft.target,address);
+assert.deepEqual(calls,[],"selecting a remote recipient must keep the draft open");
+draft.render(cx);
+assert.equal(rendered.get("send").enabled,true);
+rendered.get("handoff-surface").click();
+assert.deepEqual(calls.splice(0),["dialog"],"clicking outside still dismisses the dialog");
 status = "working"; draft.send(cx); assert.equal(calls.length,0);
 status = "idle"; draft.send(cx); draft.send(cx);
 assert.deepEqual(calls,["files-workspace-agents.send-handoff","dialog"]);
