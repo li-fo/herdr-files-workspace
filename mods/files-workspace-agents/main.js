@@ -59,10 +59,12 @@ export default class AgentWorkspace extends Tabs {
     this.axis = "row";
   }
   close() { this.favoriteName?.release(); this.handoff?.input?.release(); this.scroll?.release(); }
-  button(id, text, action, enabled = true) {
+  button(id, text, action, enabled = true, accentOnHover = false) {
     const t = theme();
-    return div().id(id).px(8).py(5).rounded(5).flex_none().cursor_pointer()
-      .text_color(enabled ? t.foreground : t.dim).hover(s => s.bg(t.hover))
+    return div().id(id).px(8).py(5).rounded(5).flex_none()
+      .text_color(enabled ? t.foreground : t.dim)
+      .when(enabled, el => el.cursor_pointer().hover(s => accentOnHover
+        ? s.bg(t.accent).text_color(t.background) : s.bg(t.hover)))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); if (enabled) action(cx); }).child(text);
   }
@@ -196,6 +198,6 @@ export default class AgentWorkspace extends Tabs {
             machine: machines.find(s => s.id === a.space)?.machine || null }));
           const ok = multiple ? request("show", { picks, axis: this.axis }) : request(mode, { target, payload: picks[0] });
           if (ok) closeOverlay(p.overlay);
-        }, valid).px(14).bg(valid ? t.accent : t.raised).text_color(valid ? t.background : t.dim)));
+        }, valid, true).px(14).border(1).border_color(t.border)));
   }
 }
