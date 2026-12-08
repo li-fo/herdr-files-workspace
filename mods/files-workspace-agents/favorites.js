@@ -38,8 +38,32 @@ function entries(seed, persistSidebar = false) {
 
 export function favorites(view, p) {
   const t = theme(), root = layout(), picker = p.role === "favorite-picker";
-  const saved = entries(p.seed, !picker), live = favoriteChoices(spaces(), agents(), host.terminals?.() ?? []);
+  const terminals = host.terminals?.() ?? [];
+  const saved = entries(p.seed, !picker), live = favoriteChoices(spaces(), agents(), terminals);
   if (!picker && shared(key) == null) setShared(key, JSON.stringify(saved));
+  const unreadKey = key + ".completions";
+  const previous = !picker && localStorage.getItem(unreadKey);
+  const completions = JSON.parse(previous || "{}");
+  const persist = () => localStorage.setItem(unreadKey, JSON.stringify(completions));
+  if (!picker) {
+    const pinnedSpaces = new Set(saved.filter(s => s.kind === "Space").map(s => s.id));
+    const pinnedAgents = new Set(saved.filter(s => s.kind === "Agent").map(s => s.id));
+    const liveTerms = new Map(terminals.map(t => [t.address,t]));
+    for (const agent of live.filter(i => i.kind === "Agent")) {
+      if (!pinnedSpaces.has(agent.space) && !pinnedAgents.has(agent.id)) continue;
+      const record = completions[agent.id];
+      const turn = liveTerms.get(agent.id)?.turn ?? null;
+      if (agent.status === "done" && (!record || turn !== record.turn)) {
+        completions[agent.id] = {space:agent.space, turn, unread:true};
+      } else if (record && !record.unread && ["working","blocked"].includes(agent.status)) {
+        delete completions[agent.id];
+      }
+    }
+    for (const [id,record] of Object.entries(completions)) {
+      if (!pinnedSpaces.has(record.space) && !pinnedAgents.has(id)) delete completions[id];
+    }
+    if (JSON.stringify(completions) !== (previous || "{}")) persist();
+  }
   const colors = shared("space.colors") ?? {}, letters = host.layoutOptions?.()?.space_marks === "letter";
   const pinned = item => saved.some(value => sameFavorite(value, item));
   function save(next, cx) {
@@ -58,6 +82,7 @@ export function favorites(view, p) {
   const row = (item, available) => {
     const label = item.name + " · " + item.machine;
     const members = available && !picker ? item.members ?? [item] : [];
+    const unread = members.filter(m => completions[m.id]?.unread);
     const detail = item.counts ? Object.keys(statusLabels).filter(k => item.counts[k])
       .map(k => statusLabels[k] + " " + item.counts[k]).join(" · ") : statusLabels[item.status];
     const drag = view.favoriteDrag;
@@ -65,7 +90,7 @@ export function favorites(view, p) {
     return h_flex().relative().id(item.kind + "-" + item.id).h(25).flex_none().gap(6).px(6).items_center().rounded(4)
       .bg(item.active && !picker ? t.selected : t.background).hover(el => el.bg(t.hover))
       .text_color(available ? t.foreground : t.dim).tooltip((item.kind === "Space"
-        ? [label, detail, item.id] : [item.kind, label, item.id, detail]).filter(Boolean).join(" · "))
+        ? [label, detail, unread.length && `미확인 완료 ${unread.length}`, item.id] : [item.kind, label, item.id, detail]).filter(Boolean).join(" · "))
       .when(picker, el => el.on_click((_event, cx) => toggle(item, cx)))
       .when(!picker, el => el.on_mouse_down("left", e => {
         view.favoriteDrag = { source: item, start: e.position, moved: false };
@@ -88,6 +113,10 @@ export function favorites(view, p) {
           const next = reorderFavorites(current, d.source, item, e.local_position?.y >= 12.5);
           if (next !== current) save(next, cx);
         } else if (!d.moved && sameFavorite(d.source, item) && available) {
+          if (unread.length) {
+            for (const m of unread) completions[m.id].unread = false;
+            persist();
+          }
           run(item.kind === "Space" ? "space.select" : "agent.focus",
             item.kind === "Space" ? { id: item.id } : { terminal: item.id });
         }
@@ -101,12 +130,14 @@ export function favorites(view, p) {
       .child(div().flex_1().min_w(0).truncate().child(picker ? item.name : label))
       .children(members.filter(m => statusLabels[m.status]).map(m => {
         const title = [...new Set([m.program?.name, m.name].filter(Boolean))].join(" · ");
-        return h_flex().id("favorite-status-" + item.id + "-" + m.id).w(14).flex_none().justify_center().items_center()
-          .tooltip(title + " · " + statusLabels[m.status])
+        const pending = completions[m.id]?.unread === true;
+        const busy = m.status === "working" || m.status === "blocked";
+        return h_flex().id("favorite-status-" + item.id + "-" + m.id).w(pending && busy ? 24 : 14).gap(2).flex_none().justify_center().items_center()
+          .tooltip(title + " · " + statusLabels[m.status] + (pending ? " · 미확인 완료" : ""))
           .when(m.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900)))
           .when(m.status === "blocked", el => el.child(div().text_color(t.blocked).font_semibold().child("!")))
-          .when(m.status === "done", el => el.child(div().size(7).rounded_full().bg(t.done)))
-          .when(m.status === "idle", el => el.child(div().size(7).rounded_full().border(1.5).border_color(t.idle ?? t.dim)));
+          .when(pending, el => el.child(div().size(7).rounded_full().bg(t.done)))
+          .when(!pending && !busy, el => el.child(div().size(7).rounded_full().border(1.5).border_color(t.idle ?? t.dim)));
       }))
       .when(!available, el => el.child("Offline"));
   };

@@ -57,7 +57,7 @@ function drag(from,to,y) {
   event(from,"on_mouse_down"); event(to,"on_mouse_move",y); draw(); event(to,"on_mouse_up",y); draw();
 }
 draw();
-assert.equal(nodes.get("Space-s").tip,"S · This computer · 승인 대기 1 · 완료 1 · 작업 중 1 · 대기 중 1 · s");
+assert.equal(nodes.get("Space-s").tip,"S · This computer · 승인 대기 1 · 완료 1 · 작업 중 1 · 대기 중 1 · 미확인 완료 1 · s");
 assert.match(nodes.get("favorite-status-s-b").tip, /승인 대기$/);
 list.splice(2,1); draw();
 assert(!nodes.has("favorite-status-s-b"));
@@ -77,4 +77,15 @@ event("Agent-a","on_click"); draw(); assert(!nodes.has("Agent-a"));
 draw("favorite-picker"); event("Agent-a","on_click"); draw(); assert(nodes.has("Agent-a"));
 draw("favorite-picker"); event("Agent-c","on_click"); draw(); assert(nodes.has("Agent-c"));
 sharedStore.clear(); draw(); assert(nodes.has("Agent-c"), "sidebar retains picker additions after shared state resets");
+const completed = list.find(a => a.address === "c");
+completed.status="idle"; draw();
+assert.match(nodes.get("favorite-status-s-c").tip,/미확인 완료/);
+completed.status="working"; draw();
+assert.match(nodes.get("favorite-status-s-c").tip,/작업 중 · 미확인 완료/);
+event("Agent-c","on_mouse_down"); event("Agent-c","on_mouse_up");
+draw(); assert.doesNotMatch(nodes.get("favorite-status-s-c").tip,/미확인 완료/);
+completed.status="done"; draw();
+assert.match(nodes.get("favorite-status-s-c").tip,/미확인 완료/);
+event("Space-s","on_mouse_down"); event("Space-s","on_mouse_up");
+draw(); draw(); assert.doesNotMatch(nodes.get("favorite-status-s-c").tip,/미확인 완료/);
 console.log("PASS favorites tabs, pins, status aggregation, persisted drag order, navigation and cancellation");
