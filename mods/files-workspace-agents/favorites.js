@@ -79,7 +79,7 @@ export function favorites(view, p) {
   }
   const manage = () => openOverlay({ mod: MOD, kind: "dialog", width: 420, height: 460,
     props: { role: "favorite-picker", seed: saved } });
-  const row = (item, available) => {
+  const row = (item, available, compact = false) => {
     const label = item.name + " · " + item.machine;
     const members = available && !picker ? item.members ?? [item] : [];
     const unread = members.filter(m => completions[m.id]?.unread);
@@ -87,10 +87,18 @@ export function favorites(view, p) {
       .map(k => statusLabels[k] + " " + item.counts[k]).join(" · ") : statusLabels[item.status];
     const drag = view.favoriteDrag;
     const target = !picker && drag?.over && sameFavorite(drag.over, item);
-    return h_flex().relative().id(item.kind + "-" + item.id).h(25).flex_none().gap(6).px(6).items_center().rounded(4)
+    // Compact rails are ~36px: icon only, no text; state travels in the tooltip and a corner badge.
+    const tip = compact ? [label, detail, unread.length && `미확인 완료 ${unread.length}`,
+      !available && "Offline", item.id].filter(Boolean).join(" · ")
+      : (item.kind === "Space"
+        ? [label, detail, unread.length && `미확인 완료 ${unread.length}`, item.id] : [item.kind, label, item.id, detail]).filter(Boolean).join(" · ");
+    const working = members.some(m => m.status === "working");
+    const blocked = members.some(m => m.status === "blocked");
+    return h_flex().relative().id(item.kind + "-" + item.id).h(25).flex_none().items_center().rounded(4)
+      .when(!compact, el => el.px(6).gap(6))
+      .when(compact, el => el.w(32).justify_center())
       .bg(item.active && !picker ? t.selected : t.background).hover(el => el.bg(t.hover))
-      .text_color(available ? t.foreground : t.dim).tooltip((item.kind === "Space"
-        ? [label, detail, unread.length && `미확인 완료 ${unread.length}`, item.id] : [item.kind, label, item.id, detail]).filter(Boolean).join(" · "))
+      .text_color(available ? t.foreground : t.dim).tooltip(tip)
       .when(picker, el => el.on_click((_event, cx) => toggle(item, cx)))
       .when(!picker, el => el.on_mouse_down("left", e => {
         view.favoriteDrag = { source: item, start: e.position, moved: false };
@@ -127,8 +135,13 @@ export function favorites(view, p) {
       .when(picker, el => el.pl(18).child(h_flex().w(24).flex_none().justify_center()
         .text_size(19).text_color(pinned(item) ? t.accent : t.muted).child(pinned(item) ? "★" : "☆")))
       .child(favoriteMark(item, colors, letters, t))
-      .child(div().flex_1().min_w(0).truncate().child(picker ? item.name : label))
-      .children(members.filter(m => statusLabels[m.status]).map(m => {
+      .when(compact && (blocked || working || unread.length), el => el.child(
+        v_flex().absolute().right(1).top(2).gap(2).items_center()
+          .when(blocked, badge => badge.child(div().text_size(10).text_color(t.blocked).child("!")))
+          .when(working, badge => badge.child(svg("mods/workspace-chrome/spinner.svg").size(8).text_color(t.working).spin(900)))
+          .when(Boolean(unread.length), badge => badge.child(div().size(5).rounded_full().bg(t.done)))))
+      .when(!compact, el => el.child(div().flex_1().min_w(0).truncate().child(picker ? item.name : label)))
+      .children((compact ? [] : members).filter(m => statusLabels[m.status]).map(m => {
         const title = [...new Set([m.program?.name, m.name].filter(Boolean))].join(" · ");
         const pending = completions[m.id]?.unread === true;
         const busy = m.status === "working" || m.status === "blocked";
@@ -139,7 +152,7 @@ export function favorites(view, p) {
           .when(pending, el => el.child(div().size(7).rounded_full().bg(t.done)))
           .when(!pending && !busy, el => el.child(div().size(7).rounded_full().border(1.5).border_color(t.idle ?? t.dim)));
       }))
-      .when(!available, el => el.child("Offline"));
+      .when(!available && !compact, el => el.child("Offline"));
   };
   if (picker) {
     const kind = view.favoriteKind ?? "Space";
@@ -172,7 +185,7 @@ export function favorites(view, p) {
         .children(rows));
   }
   const sidebar = find(root, "sidebar");
-  if (sidebar?.size?.px < 100) return view.button("favorites", "★", manage);
+  const compact = sidebar?.size?.px < 100;
   const section = (id, other) => {
     const hidden = find(root, id)?.hidden === true;
     return view.button("toggle-" + id, (hidden ? "▸ " : "▾ ") + (id === "spaces" ? "Spaces" : "Agents"), () => {
@@ -181,13 +194,14 @@ export function favorites(view, p) {
       if (!hidden && find(root, other)?.hidden) run("layout.hide", { id: "sidebar-lists" });
     });
   };
-  return v_flex().size_full().min_h(0).p(4).bg(t.background).text_size(12).text_color(t.foreground)
-    .child(h_flex().items_center().child(div().px(6).flex_1().child("Favorites")).child(view.button("manage-favorites", "Edit", manage)))
-    .child(v_flex().id("favorite-list").min_h(0).flex_1().overflow_y_scrollbar()
+  return v_flex().size_full().min_h(0).p(compact ? 1 : 4).bg(t.background).text_size(12).text_color(t.foreground)
+    .child(compact ? h_flex().justify_center().child(view.button("manage-favorites", "★", manage).tooltip("Manage favorites"))
+      : h_flex().items_center().child(div().px(6).flex_1().child("Favorites")).child(view.button("manage-favorites", "Edit", manage)))
+    .child(v_flex().id("favorite-list").min_h(0).flex_1().overflow_y_scrollbar().when(compact, el => el.items_center())
       .on_hover((inside, cx) => { if (!inside && view.favoriteDrag) { view.favoriteDrag = null; cx.notify(); } })
       .children(saved.map(s => {
       const item = live.find(v => sameFavorite(v, s));
-      return row(item ?? s, Boolean(item));
+      return row(item ?? s, Boolean(item), compact);
     })))
-    .child(h_flex().child(section("spaces", "agents")).child(section("agents", "spaces")));
+    .when(!compact, el => el.child(h_flex().child(section("spaces", "agents")).child(section("agents", "spaces"))));
 }

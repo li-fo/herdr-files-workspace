@@ -39,10 +39,11 @@ list.push(agent("helper","blocked"), agent("d","idle"));
 const snapshot = items => favoriteChoices(seed.slice(0,1), items, [{address:"helper",parent:"a"}])[0].members;
 assert.deepEqual(snapshot(list).map(a => a.id), ["a","b","c","d"]);
 assert.deepEqual(snapshot([...list].reverse().map(a => ({...a,status:"done"}))).map(a => a.id), ["a","b","c","d"]);
+let sidebarWidth=268;
 const context = {
   ...await import("../mods/files-workspace-agents/favorite-state.js"),
   div:element, svg:element, h_flex:element, v_flex:element, theme:()=>({}), layout:()=>({}),
-  spaces:()=>[seed[0]], agents:()=>list, shared:k=>sharedStore.get(k), setShared:(k,v)=>sharedStore.set(k,v), host:{terminals:()=>[{address:"helper",parent:"a"}]}, find(){},
+  spaces:()=>[seed[0]], agents:()=>list, shared:k=>sharedStore.get(k), setShared:(k,v)=>sharedStore.set(k,v), host:{terminals:()=>[{address:"helper",parent:"a"}]}, find:(_root,id)=>id==="sidebar"?{size:{px:sidebarWidth}}:undefined,
   localStorage:{getItem:k=>local.get(k), setItem:(k,v)=>local.set(k,v)}, run:(...args)=>calls.push(args)
 };
 const source = fs.readFileSync(new URL("../mods/files-workspace-agents/favorites.js", import.meta.url),"utf8");
@@ -88,4 +89,21 @@ completed.status="done"; draw();
 assert.match(nodes.get("favorite-status-s-c").tip,/미확인 완료/);
 event("Space-s","on_mouse_down"); event("Space-s","on_mouse_up");
 draw(); draw(); assert.doesNotMatch(nodes.get("favorite-status-s-c").tip,/미확인 완료/);
+sidebarWidth=44; draw();
+assert(nodes.has("favorite-list")); assert(nodes.has("manage-favorites"));
+assert(!nodes.has("toggle-spaces") && !nodes.has("toggle-agents"));
+const compactRows=[...nodes.keys()].filter(k=>/^(Space|Agent)-/.test(k));
+assert(compactRows.indexOf("Space-s") < compactRows.indexOf("Agent-a"), "compact rows keep saved order");
+assert(compactRows.includes("Space-s") && compactRows.includes("Agent-a"));
+completed.status="working"; draw(); completed.status="done"; draw();
+assert.match(nodes.get("Agent-c").tip,/미확인 완료/);
+drag("Space-s","Agent-a",21);
+assert.match(nodes.get("Agent-c").tip,/미확인 완료/);
+drag("Space-s","Agent-a",6);
+event("Agent-c","on_mouse_down"); event("Agent-c","on_mouse_up"); draw();
+assert.equal(calls.at(-1)[0],"agent.focus");
+assert.doesNotMatch(nodes.get("Agent-c").tip,/미확인 완료/);
+sidebarWidth=268; draw();
+assert(nodes.has("toggle-spaces") && nodes.has("toggle-agents"));
+assert.deepEqual([...nodes.keys()].filter(k=>/^(Space|Agent)-/.test(k)),compactRows);
 console.log("PASS favorites tabs, pins, status aggregation, persisted drag order, navigation and cancellation");
