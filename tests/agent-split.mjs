@@ -90,7 +90,7 @@ function element(){let proxy;const target=new Element();proxy=new Proxy(target,{
  if(key in t)return t[key];return (...args)=>{
   if(key==='id')t.identity=args[0];if(key==='child')t.nodes.push(args[0]);if(key==='children')t.nodes.push(...args[0]);
   if(key==='when'&&args[0])args[1](proxy);
-  if(key==='on_click')t.events.click=args[0];if(key==='on_mouse_up')t.events.mouse_up=args[1];return proxy;
+  if(key==='on_size_change')t.events.size=args[0];if(key==='on_click')t.events.click=args[0];if(key==='on_mouse_up')t.events.mouse_up=args[1];return proxy;
  };
 }});return proxy;}
 function node(tree,id){if(tree?.identity===id)return tree;for(const child of tree?.nodes||[]){const n=node(child,id);if(n)return n;}}
@@ -228,3 +228,17 @@ node(picker.render(cx),"choose-server-b/t1").events.click({},cx);
 node(picker.render(cx),"apply-agents").events.click({},cx);
 assert.deepEqual(plain(selected),{action:"replace",target:"0",payload:{address:"server-b/t1",name:"project",machine:"server-b"}});
 console.log("PASS existing remote shell replaces only the selected view");
+
+// Narrow tab strip exposes all tabs, including ones outside the scroll viewport.
+activeSpace.tabs=[{id:"first",active:true},{id:"second"},{id:"last"}];
+bar.render().events.size({width:680},cx);
+let narrowBar=bar.render();
+assert.ok(!node(narrowBar,"agent-split-tab").nodes.includes("Agents View"));
+node(narrowBar,"previous-tab").events.click();
+assert.deepEqual(plain(focusCalls.at(-1)),["tab.select",{id:"last"}]);
+node(narrowBar,"next-tab").events.click();
+assert.deepEqual(plain(focusCalls.at(-1)),["tab.select",{id:"second"}]);
+narrowBar.events.size({width:1000},cx);
+assert.ok(!node(bar.render(),"next-tab"));
+assert.ok(node(bar.render(),"agent-split-tab").nodes.includes("Agents View"));
+console.log("PASS narrow tab navigation, wraparound and expanded labels");

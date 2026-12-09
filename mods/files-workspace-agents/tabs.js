@@ -140,6 +140,13 @@ export default class Tabs extends View {
     const panel = find(root, "panel"), body = find(root, "panel-body");
     const enabled = shared("workspace.panels") ?? ["files", "changes"];
     this.syncPanel(space, panel, body, enabled);
+    const narrow = this.narrow === true;
+    const cycleTab = delta => {
+      const index = active < 0 ? (delta > 0 ? 0 : shown.length - 1)
+        : (active + delta + shown.length) % shown.length;
+      const target = shown[index];
+      if (target) { showNormal(); run("tab.select", { id: target.id }); }
+    };
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
@@ -148,18 +155,27 @@ export default class Tabs extends View {
         .on_click(() => {
           if (on) run("layout.hide", { id: "panel" });
           else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
-        }).child(svg(icon).size(14)).child(label);
+        }).child(svg(icon).size(14)).when(!narrow, el => el.child(label))
+          .tooltip(label).accessibility_label(label);
     };
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+      .on_size_change((size, cx) => {
+        const compact = size.width / (settings().zoom || 1) <= 800;
+        if (compact !== this.narrow) { this.narrow = compact; cx.notify(); }
+      })
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => this.wheel(e))
       .when(Boolean(sidebar?.hidden), el => el.child(button("restore-sidebar", "☰", () => {
         run("layout.show", { id: "sidebar" });
         if (find(root, "sheet-left-margin")) run("layout.hide", { id: "sheet-left-margin" });
       }).tooltip("Show sidebar")))
+      .when(narrow && shown.length > 1, el => el.child(button("previous-tab", "‹", () => cycleTab(-1))
+        .tooltip("Previous tab").accessibility_label("Previous tab")))
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().when(Boolean(this.scroll), el => el.track_scroll(this.scroll))
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll?.scroll_to_item(scrollIndex); cx.notify(); } })
         .children(shown.map(item)))
+      .when(narrow && shown.length > 1, el => el.child(button("next-tab", "›", () => cycleTab(1))
+        .tooltip("Next tab").accessibility_label("Next tab")))
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
       .when(state(shared(KEY)).open, el => el.child(h_flex().id("agent-split-tab").h(29).px(10).gap(7).rounded(7).flex_none().items_center()
           .border(1).border_color(splitActive ? t.border : t.chrome).bg(splitActive ? t.raised : t.chrome)
@@ -167,12 +183,14 @@ export default class Tabs extends View {
           .on_mouse_down("left", stop).on_click(() => request("show"))
           .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: MOD, kind: "popup", width: 340, height: 100, props: { role: "view-settings" } }); })
           .child(svg("mods/pane/split-right.svg").size(14).flex_none())
-          .child("Agents View")
+          .tooltip("Agents View").accessibility_label("Agents View")
+          .when(!narrow, tab => tab.child("Agents View"))
           .child(div().id("agent-split-close").on_mouse_down("left", stop)
             .on_click((_e, cx) => { cx.stop_propagation(); request("close"); }).child("×"))))
       .when(!state(shared(KEY)).open, el => el.child(h_flex().id("choose-agent-split").h(26).px(8).gap(5).flex_none().items_center().rounded(6)
         .text_size(12).text_color(t.muted).hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-        .on_click(() => choose()).child(svg("mods/pane/split-right.svg").size(14).flex_none()).child("Open Agents View")))
+        .on_click(() => choose()).child(svg("mods/pane/split-right.svg").size(14).flex_none()).when(!narrow, tab => tab.child("Open Agents View"))
+        .tooltip("Open Agents View").accessibility_label("Open Agents View")))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
