@@ -36,7 +36,53 @@ function entries(seed, persistSidebar = false) {
   return saved === null || saved === undefined ? (seed ?? []) : JSON.parse(saved);
 }
 
+const queue = key + ".reconnect";
+
+async function machineStatus(name) {
+  const result = await host.exec("hc", ["machine", "ls", "--json"]);
+  if (result.code !== 0) throw new Error(result.stderr || result.stdout);
+  const machine = JSON.parse(result.stdout).machines.find(m => m.name === name);
+  if (!machine) throw new Error("Machine is no longer registered.");
+  return machine;
+}
+
+export async function reconnectFavorites() {
+  while (shared(queue)?.length) {
+    const [name] = shared(queue);
+    try {
+      let machine = await machineStatus(name);
+      if (machine.state !== "connected") {
+        host.notify({title:"Reconnecting to " + name + "…", level:"info"});
+        // Login requires a local PTY. Even a failed SSH connection can exit with code zero.
+        const result = await host.exec("hc", ["run", "--json", "--no-parent", "--no-notify",
+          "--rm", "--timeout", "45", "--", "hc", "machine", "login", "--", name], {timeout:55000});
+        machine = await machineStatus(name);
+        if (machine.state !== "connected") {
+          const wait = result.code === 0 && JSON.parse(result.stdout).wait;
+          if (wait && !wait.ended) throw new Error("Still waiting in terminal " + wait.terminal);
+          throw new Error(machine.why || result.stderr || machine.state);
+        }
+      }
+      host.notify({title:"Connected to " + name, level:"success"});
+    } catch (error) {
+      host.notify({title:"Could not confirm connection to " + name, body:String(error.message || error), level:"error", timeout:8000});
+    } finally {
+      setShared(queue, shared(queue).slice(1));
+    }
+  }
+}
+
 export function favorites(view, p) {
+  if (p.role === "favorite-reconnect") {
+    const name = p.machine;
+    return v_flex().size_full().bg(theme().popover).p(5).text_size(13)
+      .child(view.button("reconnect-machine", "Reconnect · " + name, () => {
+        const pending = shared(queue) ?? [];
+        if (!pending.includes(name)) setShared(queue, [...pending, name]);
+        run(MOD + ".reconnect-favorite");
+        closeOverlay(p.overlay);
+      }, !(shared(queue) ?? []).includes(name)));
+  }
   const t = theme(), root = layout(), picker = p.role === "favorite-picker";
   const terminals = host.terminals?.() ?? [];
   const saved = entries(p.seed, !picker), live = favoriteChoices(spaces(), agents(), terminals);
@@ -100,6 +146,13 @@ export function favorites(view, p) {
       .bg(item.active && !picker ? t.selected : t.background).hover(el => el.bg(t.hover))
       .text_color(available ? t.foreground : t.dim).tooltip(tip)
       .when(picker, el => el.on_click((_event, cx) => toggle(item, cx)))
+      .when(!picker && item.machine && item.machine !== "This computer", el =>
+        el.on_mouse_down("right", (_event, cx) => {
+          cx.stop_propagation();
+          view.favoriteDrag = null;
+          openOverlay({mod:MOD, kind:"popup", width:240, height:44,
+            props:{role:"favorite-reconnect", machine:item.machine}});
+        }))
       .when(!picker, el => el.on_mouse_down("left", e => {
         view.favoriteDrag = { source: item, start: e.position, moved: false };
       }).on_mouse_move((e, cx) => {

@@ -25,6 +25,7 @@ function element() {
         if (method === "id") nodes.set(args[0], row);
         if (method === "child") childNodes.push(args[0]);
         if (method === "tooltip") target.tip = args[0];
+        if (method === "on_mouse_down" && args[0] === "right") handlers.right = args[1];
         if (method.startsWith("on_")) handlers[method] = args.at(-1);
         return row;
       };
@@ -47,7 +48,7 @@ const context = {
   localStorage:{getItem:k=>local.get(k), setItem:(k,v)=>local.set(k,v)}, run:(...args)=>calls.push(args)
 };
 const source = fs.readFileSync(new URL("../mods/files-workspace-agents/favorites.js", import.meta.url),"utf8");
-const render = vm.runInNewContext(source.replace(/^import .*;$/gm,"").replaceAll("export function ","function ")+"\nfavorites",context);
+const render = vm.runInNewContext(source.replace(/^import .*;$/gm,"").replaceAll("export ","")+"\nfavorites",context);
 const view = { button(id,label,click) { const el=element().id(id); el.handlers.click=click; return el; } };
 const cx = {notify(){}};
 function draw(role) { local = role === "favorite-picker" ? pickerStore : store; nodes.clear(); render(view,{role,seed}); }
@@ -107,3 +108,34 @@ sidebarWidth=268; draw();
 assert(nodes.has("toggle-spaces") && nodes.has("toggle-agents"));
 assert.deepEqual([...nodes.keys()].filter(k=>/^(Space|Agent)-/.test(k)),compactRows);
 console.log("PASS favorites tabs, pins, status aggregation, persisted drag order, navigation and cancellation");
+
+assert(!nodes.get("Space-s").handlers.right);
+let popup;
+context.MOD = "files-workspace-agents";
+context.openOverlay = options => { popup = options.props; };
+context.closeOverlay = () => {};
+seed[0].machine = "dgx02";
+draw();
+assert(nodes.get("Agent-a").handlers.right);
+nodes.get("Space-s").handlers.right({}, {stop_propagation(){}});
+assert.equal(popup.machine, "dgx02");
+render(view, popup);
+nodes.get("reconnect-machine").handlers.click();
+assert.equal(calls.at(-1)[0],"files-workspace-agents.reconnect-favorite");
+const notices = [];
+context.host.notify = n => notices.push(n);
+let online = false;
+context.host.exec = async (cmd, args) => {
+  assert.equal(cmd,"hc");
+  if (args[0] === "run") {
+    assert.deepEqual([...args.slice(-5)],["hc","machine","login","--","dgx02"]);
+    return {code:0,stdout:'{"wait":{"ended":true,"exit_code":0}}'};
+  }
+  return {code:0,stdout:JSON.stringify({machines:[{name:"dgx02",state:online?"connected":"unreachable",why:"SSH timed out"}]})};
+};
+await context.reconnectFavorites();
+assert.equal(notices.at(-1).body,"SSH timed out");
+online = true;
+nodes.get("reconnect-machine").handlers.click();
+await context.reconnectFavorites();
+assert.equal(notices.at(-1).level,"success");

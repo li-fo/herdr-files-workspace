@@ -5,7 +5,7 @@ import { agents, spaces, props, theme, shared, setShared, run, closeOverlay, nex
 import { SelectionHandoff, drainHandoffs } from "./selection-handoff.js";
 import { savedViews, recoverFavoriteLayouts } from "./saved-views.js";
 import Tabs from "./tabs.js";
-import { favorites, favoriteMark } from "./favorites.js";
+import { favorites, favoriteMark, reconnectFavorites } from "./favorites.js";
 import { KEY, MOD, state, leaves, newTree } from "./split.js";
 import { choose, showSplit, showNormal, closeSplit, request, applyRequest, resetRequests } from "./actions.js";
 
@@ -29,6 +29,13 @@ export default class AgentWorkspace extends Tabs {
         catch (error) { host.notify({title:"Could not load favorite layouts", body:String(error), level:"error"}); }
         for (;;) {
           const command = await nextCommand();
+          if (command === "reconnect-favorite" && !this.reconnecting) {
+            this.reconnecting = true;
+            cx.spawn(async () => {
+              try { await reconnectFavorites(); }
+              finally { this.reconnecting = false; }
+            });
+          }
           if (command === "send-handoff" && !this.delivering) {
             this.delivering = true;
             cx.spawn(async () => {
@@ -72,7 +79,7 @@ export default class AgentWorkspace extends Tabs {
     if (this.checkOnly) return div();
     if (this.handoff) return this.handoff.render(cx);
     const p = props() || {}, role = p.role;
-    if (role === "favorites" || role === "favorite-picker") return favorites(this, p);
+    if (role === "favorites" || role === "favorite-picker" || role === "favorite-reconnect") return favorites(this, p);
     if (role === "view-settings") {
       const keep = shared(KEY + ".keep-on-space-change") === true;
       return v_flex().size_full().p(7).bg(theme().popover).text_size(13)
