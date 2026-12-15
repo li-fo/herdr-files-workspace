@@ -1,16 +1,16 @@
 import ReviewNotes from "./review-notes.js";
-import { div } from "gpui-kit";
+import { div, image } from "gpui-kit";
 import { v_flex, TextView } from "gpui-base";
-import { theme, settings, notify } from "herdr";
+import { theme, settings, notify, appHome } from "herdr";
 import { diagramView } from "./diagram-view.js";
 import { PreviewSession } from "./preview-session.js";
-import { renderDiagramFiles } from "./preview-files.js";
+import { renderPreviewFiles } from "./preview-files.js";
 
 import { openFile } from "./file-tabs.js";
 import { markdownFilePath } from "./paths.js";
 
 export default class MarkdownPreview {
-  constructor(info) { this.info = info; this.review = new ReviewNotes(info); this.session = new PreviewSession(renderDiagramFiles); }
+  constructor(info) { this.info = info; this.review = new ReviewNotes(info); this.session = new PreviewSession((items, colors) => renderPreviewFiles(items, colors, info)); }
   openLink(href, cx) {
     if (/^(?:https?:|mailto:)/i.test(href) || href.startsWith("//")) {
       cx.open_url(href.startsWith("//") ? "https:" + href : href);
@@ -56,6 +56,17 @@ export default class MarkdownPreview {
             .child(supported ? this.review.decorate(view, block, revision, () => this.session.revision) : view);
         }
         const result = block.diagram;
+        if (block.kind === "image") {
+          const label = block.alt || block.src;
+          if (!result?.file) return div().flex_none().text_color(t.muted)
+            .child(label + " · " + (result?.error || error || "Loading image…"));
+          const room = this.width || 900;
+          const requested = block.percent ? room * block.width / 100 : block.width;
+          const width = Math.min(room, requested > 0 ? requested : result.width);
+          const path = result.file.replaceAll("\\", "/").slice(appHome().length + 1);
+          return div().id("preview-image-" + i).flex_none().tooltip(label)
+            .child(image(path).w(width).h(width * result.height / result.width));
+        }
         if (result?.file) return diagramView(block, `diagram-${revision}-${i}`, this.width || 900);
         return v_flex().flex_none().gap(6).p(12).bg(t.surface)
           .child(div().text_color(t.muted).child(result?.error || error || "Rendering Mermaid…"))

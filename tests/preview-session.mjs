@@ -25,3 +25,14 @@ await failure.update(markdown('failed'), {});
 assert.equal(failure.error, 'render failed'); assert.equal(failure.busy, false);
 await failure.update('Recovered', {}); assert.equal(failure.error, null);
 console.log('PASS preview replacement, stale completion cleanup, close during rendering, plain markdown and error recovery');
+
+const mixed = new PreviewSession(async items => {
+  assert.deepEqual(items, [{src:'missing.png'}, 'graph TD; A-->B', {src:'icon.svg'}]);
+  return {items:[{error:'Cannot load image'}, {file:'chart.svg'}, {file:'icon.svg'}], async dispose() {}};
+});
+await mixed.update('![Missing](missing.png)\n' + markdown('A') + '\n<img src="icon.svg">', {});
+assert.equal(mixed.blocks[0].diagram.error, 'Cannot load image');
+assert.equal(mixed.blocks[1].diagram.file, 'chart.svg');
+assert.equal(mixed.blocks[2].diagram.file, 'icon.svg');
+await mixed.close();
+console.log('PASS missing image does not displace Mermaid or later images');

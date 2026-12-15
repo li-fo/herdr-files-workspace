@@ -13,3 +13,17 @@ for (const source of ['flowchart LR\n A[한글] --> B[Preview]','sequenceDiagram
 }
 assert.throws(()=>render('flowchart LR\n A['));
 console.log('PASS Markdown fences, six diagram families, Korean text, native SVG colors and invalid-syntax errors');
+
+const document = [
+  '# Preview', '', '<img alt="Icon" width="80" src="assets/icon.svg">', '',
+  '![Main](<assets/a b.png> "Title")', 'After', '~~~text', '![Example](foo.png)', '~~~'
+].join('\n');
+const blocks = markdownBlocks(document);
+const images = blocks.filter(block => block.kind === 'image');
+assert.equal(images.length, 2);
+assert.equal(images[0].width, 80);
+assert.equal(images[0].src, 'assets/icon.svg');
+assert.equal(images[1].src, 'assets/a b.png');
+assert.equal(blocks.at(-1).start, document.indexOf('After'));
+assert.match(blocks.at(-1).text, /Example/);
+console.log('PASS Markdown and HTML images, source offsets and fenced examples');
